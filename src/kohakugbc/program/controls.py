@@ -43,6 +43,10 @@ DEFAULTS = {
     # Seeded roots: tags at least this confident name elements; tags in the element prompt
     "tag_threshold": 0.35,
     "tag_hint": False,
+    # the adult path: the paragraph and the required field of an explicit picture (MGBC 0024)
+    "adult": False,
+    # the region captions describe the object, never the crop or the framing (MGBC 0025)
+    "no_frame": False,
     # Tags on the finished graph (kohakugbc.nodes.tags): where, from which set, and a region's
     # threshold as a multiple of the tag's category threshold, how far (logits) below the best
     # region a region still holds the tag; tag_placement "top": the image and the vertices whose

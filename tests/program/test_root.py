@@ -25,3 +25,31 @@ def test_the_query_root_is_given_the_tags_as_a_reference():
     plain = root.image_query_request({"key": "k"}, None, tags, {**controls, "tag_hint": False})
     assert hinted["query"].endswith("\nTags: 1girl, cat ears\n")
     assert "Tags" not in plain["query"] and hinted["key"] != plain["key"]
+
+def test_the_adult_control_adds_the_paragraph_and_the_field():
+    """``adult``: the paragraph closes the system prompt, the image query's schema requires the
+    ``adult`` field, and the request key says so (an explicit picture's caption cannot leave the
+    adult content out; MGBC 0024)."""
+    from kohakugbc.nodes.specs import chat as specs
+    controls = complete({"root": "query", "adult": True})
+    req = specs.image_query("k", [], None, controls)
+    assert req["schema"] == "image_adult.json"
+    assert "adult" in specs.schema("image_adult.json")["required"]
+    assert "adult collection" in req["system"]
+    plain = specs.image_query("k", [], None, complete({"root": "query"}))
+    assert plain["schema"] == "image.json" and req["key"] != plain["key"]
+
+
+def test_an_entity_caption_describes_the_object_not_the_crop():
+    """``no_frame``: the region prompt no longer calls the crop a cropped image, and says the
+    framing words are not features of the object (they were in 52% of the part captions). The
+    PoC's own prompts stay the default, so the replay tests still compare."""
+    from kohakugbc.nodes.specs import chat as specs
+    plain = specs.entity("k", {"id": "girl_hair", "text": "hair", "box": [0.1, 0.1, 0.5, 0.5]}, None,
+                         complete({"root": "query"}))
+    fixed = specs.entity("k", {"id": "girl_hair", "text": "hair", "box": [0.1, 0.1, 0.5, 0.5]}, None,
+                         complete({"root": "query", "no_frame": True}))
+    assert "cropped image" in plain["system"] and "never the picture" not in plain["system"]
+    assert "cropped image" not in fixed["system"] and "never the picture" in fixed["system"]
+    assert "Look at 'hair'" in fixed["query"] and "Please assess the image" in plain["query"]
+    assert fixed["key"] != plain["key"]

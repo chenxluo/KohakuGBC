@@ -54,15 +54,21 @@ def prompt_set(controls: dict) -> str:
 
 def image_query(image_key: str, hint: list[str], patch, controls: dict) -> dict:
     """GBC's image query; with ``hint`` (``tag_hint``), the picture's tags close the prompt, as
-    they do a seeded root's element query."""
+    they do a seeded root's element query. With ``adult`` (MGBC 0024), the adult paragraph and the
+    required ``adult`` field: an explicit picture's caption must not leave that content out."""
     spec = prompt_set(controls)
     tag_line = f"\nTags: {', '.join(t.replace('_', ' ') for t in hint)}\n" if hint else ""
+    adult = bool(controls.get("adult"))
+    system = prompt(spec, "system_image")
+    if adult:
+        system += "\n\n" + prompt(spec, "adult") + "\n\n" + prompt(spec, "adult_image")
     return request(
-        trace.vlm_key("image_query", spec, image_key, **({"tag_hint": True} if hint else {})),
-        prompt(spec, "system_image"),
+        trace.vlm_key("image_query", spec, image_key, **({"tag_hint": True} if hint else {}),
+                      **({"adult": True} if adult else {})),
+        system,
         prompt(spec, "query_image") + tag_line,
         [[None, patch]],
-        "image.json",
+        "image_adult.json" if adult else "image.json",
         MAX_TOKENS["image_query"],
     )
 
@@ -111,12 +117,18 @@ def coverage(image_key: str, labels: list[str], patch, controls: dict) -> dict:
 def entity(image_key: str, region: dict, patch, controls: dict) -> dict:
     spec = prompt_set(controls)
     text = singular(region["text"])
+    adult = bool(controls.get("adult"))
+    frame = "" if not controls.get("no_frame") else "_object"
+    system = prompt(spec, f"system_entity{frame}")
+    if adult:
+        system += "\n\n" + prompt(spec, "adult")
     return request(
         trace.vlm_key(
-            "entity", spec, image_key, entity=region["id"], box=trace.box_key(region["box"])
+            "entity", spec, image_key, entity=region["id"], box=trace.box_key(region["box"]),
+            **({"adult": True} if adult else {}), **({"no_frame": True} if frame else {}),
         ),
-        prompt(spec, "system_entity"),
-        prompt(spec, "query_entity").format(text, text),
+        system,
+        prompt(spec, f"query_entity{frame}").format(text, text),
         [[None, patch]],
         "entity_leafcap.json" if spec == "json_leafcap" else "entity.json",
         MAX_TOKENS["entity"],
@@ -155,12 +167,17 @@ def relation(
     as regions join, so the box is part of what is asked)."""
     spec = prompt_set(controls)
     to_relate = ", ".join(f"[{text}]" for _, text in entities)
+    adult = bool(controls.get("adult"))
+    system = prompt(spec, "system_relation")
+    if adult:
+        system += "\n\n" + prompt(spec, "adult")
     key = trace.vlm_key(
-        "relation", spec, image_key, vertex=vertex_id, box=trace.box_key(box), entities=entities
+        "relation", spec, image_key, vertex=vertex_id, box=trace.box_key(box), entities=entities,
+        **({"adult": True} if adult else {}),
     )
     return request(
         key,
-        prompt(spec, "system_relation"),
+        system,
         prompt(spec, "query_relation").format(count, to_relate),
         [[None, patch]],
         "relation.json",
@@ -188,6 +205,10 @@ def composition(
         ", ".join(node_texts),
         "\n".join("- " + h for h in hints),
     )
+    adult = bool(controls.get("adult"))
+    system = prompt(spec, "system_composition")
+    if adult:
+        system += "\n\n" + prompt(spec, "adult")
     return request(
         trace.vlm_key(
             "composition",
@@ -196,8 +217,9 @@ def composition(
             entity=names,
             parts=parts,
             boxes=[trace.box_key(b) for b in boxes],
+            **({"adult": True} if adult else {}),
         ),
-        prompt(spec, "system_composition"),
+        system,
         query,
         [[None, patch]],
         "composition.json",
