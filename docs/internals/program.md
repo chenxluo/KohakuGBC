@@ -1,6 +1,6 @@
 # The GBC program
 
-`kohakugbc/program/gbc.kir` is one image job: image, existing captions and tags, controls in;
+`kohakugbc/program/gbc.kir` is one image job: image, existing captions and tags, given elements, controls in;
 the GBC graph (JSON text) and its counts out. `kohakugbc.nodes.library.build()` is its node
 library `gbc`. Every value is passed and returned; no node mutates its inputs.
 
@@ -10,7 +10,7 @@ library `gbc`. Every value is passed and returned; no node mutates its inputs.
 |---|---|
 | `ask` | a VLM request; a failed request answers with an empty reply, as GBC reads one |
 | `detect` | the regions detection finds for named entities in a parent's box, one level down |
-| `root` | the image vertex: GBC's image query, or existing captions (text, image and text, tags) |
+| `root` | the image vertex: GBC's image query, or existing captions (text, image and text, tags); then the elements given with their boxes |
 | `expand` | one region: it joins a vertex seen before (`register`), or it is described and its parts detected |
 | `prefill` | several regions in one request (`entity_batch` above 1) |
 | `wave`, `depth_round` | one round: the frontier as it was when the round began, in waves that take what the node budget still needs |
@@ -23,6 +23,17 @@ request in, raw boxes out), `embedder` (name in, vector out), `tagger` (picture,
 in, tag probabilities out). Request builders
 (`kohakugbc.nodes.specs.chat`, `detect`) and reply parsers (`parse`) are plain nodes, so the same
 requests and parsing run on any engine.
+
+## Given elements
+
+A job may give elements with their boxes before the graph is built (`elements`, each
+`{"text", "box", "descs"}`: its name, `[left, top, right, bottom]` relative to the image, and
+descriptions as a record's): writing another pass found, each with its carrier's box. Each
+becomes a vertex of its own under the image, described as given: never detected, described,
+expanded or composed, not counted in the node budget, related like any other child of the image.
+A child of the root named like a given element gives way to it. Tags about writing
+(`english_text`, `speech_bubble`, `signature`, `watermark`) are attributes: with
+`tagging = "regions"` they land on the vertices whose region carries the writing.
 
 ## Reproduction of the PoC
 

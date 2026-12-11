@@ -9,8 +9,9 @@ from kohakugbc.nodes.registry import node
 
 
 def described(records: list) -> int:
-    """Image and entity vertices so far: records with descriptions."""
-    return sum(1 for r in records if r["descs"])
+    """Image and entity vertices so far: records with descriptions. The given elements are not
+    counted: they are no work of the rounds."""
+    return sum(1 for r in records if r["descs"] and not r.get("given"))
 
 
 def _order(region: dict, controls: dict) -> tuple:

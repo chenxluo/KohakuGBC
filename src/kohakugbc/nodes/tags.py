@@ -12,7 +12,9 @@ pooled from the whole picture's pass, which every token sees through global atte
 Placement (``place``), per tag of the set:
 
 - image scope (counts such as 1girl / 2girls / multiple_girls, solo, framing, backgrounds, and
-  the rating / meta / style / copyright categories): the image vertex only;
+  the rating / meta / style / copyright categories): the image vertex only; tags about writing
+  (``english_text``, ``speech_bubble``, ``signature``, ``watermark``) are attributes, and land on
+  the vertices that carry it;
 - otherwise the entity and composition vertices whose region score reaches the tag's category
   threshold (times ``tag_region_scale``) and lies within ``tag_region_margin`` (logits) of the
   best region's (every region sees the whole picture through the ViT's global attention, so a
@@ -52,8 +54,8 @@ IMAGE_GENERAL = re.compile(
     r"|pov|.*out_of_frame|scenery|outdoors|indoors|day|night|evening|sunset|depth_of_field"
     r"|blurry|bokeh|lens_flare|chromatic_aberration|light_rays|border|letterboxed|greyscale"
     r"|monochrome|sketch|lineart|traditional_media|comic|4koma|multiple_views|official_art"
-    r"|signature|watermark|artist_name|dated|.*_username|text_focus|english_text"
-    r"|speech_bubble|realistic|photorealistic|3d|pixel_art)$"
+    r"|artist_name|dated|.*_username|text_focus"
+    r"|realistic|photorealistic|3d|pixel_art)$"
 )
 
 

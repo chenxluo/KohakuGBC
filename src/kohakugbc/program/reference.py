@@ -11,12 +11,12 @@ from kohakunode.sig import build_env
 from kohakugbc.nodes import library
 from kohakugbc.program import ENTRY, text
 
-INPUTS = ("image", "captions", "tags", "controls")
+INPUTS = ("image", "captions", "tags", "controls", "elements")
 
 
 def run(inputs: dict, models, step_budget: int | None = None) -> dict:
     """The job's outputs (``graph`` JSON text, ``stats``) for ``inputs`` (``image``, and
-    optionally ``captions``, ``tags``, ``controls``)."""
+    optionally ``captions``, ``tags``, ``controls``, ``elements``)."""
     program = parse(text())
     env = build_env(program, [library.build(models)])
     job = {k: inputs[k] for k in INPUTS if k in inputs}

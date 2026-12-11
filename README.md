@@ -187,8 +187,8 @@ calls are ready, across images (`scripts/docs/workflow.py`).
 `gbc.kir` is a plain sequential program; this is its top level:
 
 ```
-@def (image, captions = None, tags = None, controls = None)gbc(graph, stats):
-    (image, captions, tags, controls)root(records, found)      # the image vertex, what it names
+@def (image, captions = None, tags = None, controls = None, elements = None)gbc(graph, stats):
+    (image, captions, tags, controls, elements)root(records, found, given)   # the image vertex, what it names, what was given
     ...
     decide:
         (records, frontier, rounds, breadth, stop, controls)next_step(step)
@@ -348,7 +348,7 @@ a small file of overrides.
 |---|---|
 | `engines` | per slot: `entry` and the entry's settings |
 | `machine` | `vlm_waiting`, `waiting` (`{lane: items}`), `max_jobs`, `window`, `start_timeout_s`, `record` (the fraction of jobs recorded for conformance), `store`, `report` (a run-report folder), `knobs` (any Togeari knob) |
-| `source` | `{"kind": "folder" \| "jsonl" \| "trace", "path": ...}`: images, or jobs with `captions`, `tags` and `controls` per image |
+| `source` | `{"kind": "folder" \| "jsonl" \| "trace", "path": ...}`: images, or jobs with `captions`, `tags`, `controls` and `elements` per image |
 | `sink` | `{"kind": "graphs", "path": ...}` (graphs, failures, per-job counts) or `{"kind": "memory"}` |
 | `controls` | defaults under every job's own controls |
 

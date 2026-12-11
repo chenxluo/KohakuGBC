@@ -1,4 +1,5 @@
-"""Root nodes: the image vertex, from GBC's image query or from existing captions and tags.
+"""Root nodes: the image vertex, from GBC's image query or from existing captions and tags, and
+the elements given with their boxes before the graph is built.
 
 Ports of ml-gbc's image query (``ImageQuery`` with the PoC's JSON prompts) and the PoC's seeded
 root (``gbcpoc.seeded``).
@@ -6,7 +7,7 @@ root (``gbcpoc.seeded``).
 
 import re
 
-from kohakugbc.graph.records import record
+from kohakugbc.graph.records import DESC_LABELS, record
 from kohakugbc.nodes.registry import node
 from kohakugbc.nodes.specs import chat as specs
 from kohakugbc.nodes.specs import parse
@@ -189,3 +190,61 @@ def seeded_root(image: dict, captions: dict, tags, reply: str, controls: dict) -
 @node(outputs=["records"])
 def first_record(root: dict) -> list:
     return [root]
+
+
+# ---- given elements ----------------------------------------------------------------------------
+
+
+def given_records(elements) -> list[dict]:
+    """The records of elements given with their boxes before the graph is built (writing found
+    by another pass, each with its carrier's box): each a vertex of its own, described as given.
+    An element is ``{"text", "box", "descs"}``: its name; ``[left, top, right, bottom]``
+    relative to the image; descriptions as a record's (``[text, label, [entity_id, ...]]``), at
+    least one. Ids as detection numbers instances: the name alone when one element has it,
+    ``<name>_<k>`` when several do. A given record carries ``given``."""
+    items = [
+        (
+            str(e["text"]).strip(),
+            [float(v) for v in e["box"]],
+            [[str(d[0]), d[1], list(d[2])] for d in e["descs"]],
+        )
+        for e in elements or []
+    ]
+    count: dict[str, int] = {}
+    for text, _, _ in items:
+        count[text] = count.get(text, 0) + 1
+    out, had = [], {}
+    for e, (text, box, descs) in zip(elements or [], items):
+        if (
+            not text
+            or len(box) != 4
+            or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1)
+            or not descs
+            or any(not d[0] or d[1] not in DESC_LABELS for d in descs)
+        ):
+            raise ValueError(
+                "a given element is {'text', 'box': [left, top, right, bottom] in the image, "
+                "'descs': [[text, label, []], ...], at least one}: " + repr(e)
+            )
+        had[text] = had.get(text, 0) + 1
+        entity_id = text if count[text] == 1 else f"{text}_{had[text] - 1}"
+        out.append(
+            {**record([[entity_id, "entity", text]], [*box, None], descs, []), "given": True}
+        )
+    return out
+
+
+@node(outputs=["root", "given"])
+def give_elements(root: dict, elements) -> tuple[dict, list]:
+    """The root with the given elements as its children in place of any of its own named like
+    them (the given ones stand for those, and are not detected), and their records."""
+    given = given_records(elements)
+    named = {singular(g["ids"][0][2]) for g in given}
+    children = [list(c) for c in root["children"] if singular(c[2]) not in named]
+    return {**root, "children": [*children, *[g["ids"][0] for g in given]]}, given
+
+
+@node(outputs=["records"])
+def add_given(records: list, given: list) -> list:
+    """The given elements' records after the root's."""
+    return [*records, *given]

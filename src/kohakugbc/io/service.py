@@ -22,7 +22,7 @@ EXTENSIONS = {
     "image/bmp": ".bmp",
     "image/gif": ".gif",
 }
-PASSED = ("captions", "tags")
+PASSED = ("captions", "tags", "elements")
 
 
 class Jobs:

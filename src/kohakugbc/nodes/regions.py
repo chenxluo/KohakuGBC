@@ -22,9 +22,11 @@ from kohakugbc.nodes.text import detectable, same_object, singular
 
 
 @node(outputs=["entities", "depth", "cap"])
-def root_entities(root: dict, controls: dict) -> tuple[list, int, int]:
-    """The root's elements to detect, capped (``max_top_level``), one level down."""
-    return root["children"], 1, controls["max_top_level"]
+def root_entities(root: dict, controls: dict, given: list) -> tuple[list, int, int]:
+    """The root's elements to detect, capped (``max_top_level``), one level down. The given
+    elements are among the root's children and are not detected."""
+    named = {g["ids"][0][2] for g in given}
+    return [e for e in root["children"] if e[2] not in named], 1, controls["max_top_level"]
 
 
 @node(outputs=["request"])

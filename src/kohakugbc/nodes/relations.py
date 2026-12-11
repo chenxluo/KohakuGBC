@@ -26,7 +26,8 @@ RELATIONAL = ("relation", "composition")
 
 @node(outputs=["request"])
 def coverage_request(image: dict, records: list, patch, controls: dict) -> dict:
-    labels = [c[2] for c in records[0]["children"]]
+    # Each name once, however many given elements carry it
+    labels = list(dict.fromkeys(c[2] for c in records[0]["children"]))
     return specs.coverage(image["key"], labels, patch, controls)
 
 
@@ -67,8 +68,9 @@ def drop_relational(records: list) -> list:
     return [r for r in records if r["ids"][0][1] not in RELATIONAL]
 
 
-def _queries_for(vertex: dict, by_id: dict, image_key: str) -> tuple[list, list]:
-    """The composition queries and the relation query (if any) a vertex's children pose."""
+def _queries_for(vertex: dict, by_id: dict, image_key: str, given: set) -> tuple[list, list]:
+    """The composition queries and the relation query (if any) a vertex's children pose; given
+    elements (`given`, their vertex ids) are related like the rest and never composed."""
     vid = vertex["vertex_id"]
     has_relation = False
     text_to_ids: dict[str, list[str]] = {}
@@ -88,7 +90,8 @@ def _queries_for(vertex: dict, by_id: dict, image_key: str) -> tuple[list, list]
     for ids, texts in ids_to_texts.items():
         text = draw.rng("relational-text", image_key, vid, *texts).choice(texts)
         entity_id = f"{vid}_{text}" if vid else text
-        if len(ids) == 1:
+        # One region, or given elements only: nothing to compose
+        if len(ids) == 1 or set(ids) <= given:
             to_relate.append([entity_id, text])
             continue
         to_relate.append([entity_id, text])
@@ -122,11 +125,12 @@ def relational_queries(image: dict, records: list, controls: dict) -> list:
     by_id = {v["vertex_id"]: v for v in graph["vertices"]}
     for v in graph["vertices"]:
         v["bbox"] = _box(v["bbox"])
+    given = {r["ids"][0][0] for r in records if r.get("given")}
     compositions, relations = [], []
     for v in graph["vertices"]:
         if v["label"] in RELATIONAL:
             continue
-        c, r = _queries_for(v, by_id, image["key"])
+        c, r = _queries_for(v, by_id, image["key"], given)
         compositions += c
         relations += r
     match controls["relational"]:

@@ -51,7 +51,7 @@ class Folder(_Source):
 
 class Jsonl(_Source):
     """One job per line: ``image`` (path, relative to the file's folder or absolute), and
-    optionally ``key``, ``captions``, ``tags``, ``controls``."""
+    optionally ``key``, ``captions``, ``tags``, ``controls``, ``elements``."""
 
     def __init__(self, path: str, controls: dict | None = None):
         super().__init__(controls)
@@ -66,7 +66,9 @@ class Jsonl(_Source):
                 path = Path(job["image"])
                 path = path if path.is_absolute() else self.path.parent / path
                 key = job.get("key") or path.name
-                inputs = {k: job[k] for k in ("captions", "tags", "controls") if k in job}
+                inputs = {
+                    k: job[k] for k in ("captions", "tags", "controls", "elements") if k in job
+                }
                 yield key, {**inputs, "image": {"path": str(path), "key": key}}
 
 
