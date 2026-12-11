@@ -3,8 +3,10 @@ against the replay server (the PoC's graphs, the PoC's requests), and the engine
 
 import base64
 import io
+import itertools
 import json
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -236,3 +238,37 @@ def test_api_unit_against_a_local_server():
     for r in parts.sink.records:
         graph = json.loads(r.outputs["graph"])
         assert graph["detail_caption"] and graph["short_caption"], r.key
+
+
+class SlotServer(ReplayServer):
+    """The replay server noting the slot each request names and while it was in flight."""
+
+    def __init__(self, trace: str):
+        super().__init__(trace, latency_s=0.05)
+        self.flights: list[tuple] = []
+
+    def answer(self, path: str, rid: str | None, body: dict) -> tuple[int, dict]:
+        slot, start = body.get("id_slot"), time.perf_counter()
+        code, reply = super().answer(path, rid, body)
+        self.flights.append((slot, start, time.perf_counter()))
+        return code, reply
+
+
+def test_pinned_slots_name_a_slot_no_request_in_flight_shares():
+    """``pin_slots``: every request carries ``id_slot``, 0 to max_inflight - 1, and while one is
+    in flight no other names the same slot (a llama.cpp server decodes slower over gaps)."""
+    server = SlotServer(str(FIXTURES / "text"))
+    url = server.start()
+    try:
+        settings = {"entry": "api", "model": "replay", "pin_slots": True,
+                    "endpoints": [{"base_url": url, "max_inflight": 4}]}
+        slot = registry.build_slot("vlm", settings, {})
+        samples = [WorkItem("chat", {"request": r}, slot.adapter) for r in recorded_requests("text")[:12]]
+        check_engine(lambda: slot.units[0], samples, rounds=12, cancel_rate=0.0).raise_if_failed()
+    finally:
+        server.stop()
+    flights = server.flights
+    assert flights and all(f[0] in range(4) for f in flights), flights[:6]
+    assert len({f[0] for f in flights}) > 1, "the connections never took turns"
+    for (a, start_a, end_a), (b, start_b, end_b) in itertools.combinations(flights, 2):
+        assert a != b or end_a <= start_b or end_b <= start_a, "two requests in flight on one slot"
