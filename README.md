@@ -231,7 +231,7 @@ are the defaults under each job's own.
 | `relational`, `relate` | `both`, `end` | which relational questions; asked once at the end or after every round |
 | `max_side` | 1568 | pictures sent to the VLM: the longer side scaled down to this |
 | `same_threshold`, `overlap_threshold` | 0.725, 0.85 | same-object check: name-embedding similarity and box overlap |
-| `tag_threshold`, `tag_hint` | 0.35, False | tags as elements of a seeded root; tags in the element prompt |
+| `tag_threshold`, `tag_hint` | 0.35, False | tags as elements of a seeded root; tags in the element prompt, and in the image query's |
 
 Control presets are configuration layers in `configs/controls/`: `small`, `mid`, `large` (graph
 size), and `sam3` (SAM 3's selection: `box_score` 0.3, `nms_iou` 0.7; the PoC's 0.2 removes

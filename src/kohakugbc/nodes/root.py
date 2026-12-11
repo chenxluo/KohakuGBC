@@ -98,8 +98,10 @@ def root_mode(controls: dict, captions, tags) -> str:
 
 
 @node(outputs=["request"])
-def image_query_request(image: dict, patch, controls: dict) -> dict:
-    return specs.image_query(image["key"], patch, controls)
+def image_query_request(image: dict, patch, tags, controls: dict) -> dict:
+    """The image query; with ``tag_hint``, the tags are its reference, as in a seeded root."""
+    hint = general_tags(tags, controls["tag_threshold"]) if controls["tag_hint"] else []
+    return specs.image_query(image["key"], hint, patch, controls)
 
 
 @node(outputs=["root"])

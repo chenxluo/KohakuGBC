@@ -1,6 +1,7 @@
-"""The seeded roots: what the tags root takes for the image's elements."""
+"""The roots: what the tags root takes for the image's elements; the tags a query root is given."""
 
 from kohakugbc.nodes import root
+from kohakugbc.program.controls import complete
 
 
 def test_the_tags_root_finds_the_people_a_count_tag_names():
@@ -13,3 +14,14 @@ def test_the_tags_root_finds_the_people_a_count_tag_names():
     out = root.seeded_root({"key": "k"}, {"detail": detail}, tags, "",
                            {"root": "tags", "tag_threshold": 0.35, "max_top_level": 6})
     assert out["children"] == [["girl", "single", "girl"], ["blush", "single", "blush"]]
+
+
+def test_the_query_root_is_given_the_tags_as_a_reference():
+    """``tag_hint`` on with the query root: the picture's tags close the image prompt, as they do
+    a seeded root's; off, the prompt and its key are GBC's own."""
+    tags = {"general": {"1girl": 1.0, "cat ears": 1.0}}
+    controls = complete({"root": "query", "tag_hint": True})
+    hinted = root.image_query_request({"key": "k"}, None, tags, controls)
+    plain = root.image_query_request({"key": "k"}, None, tags, {**controls, "tag_hint": False})
+    assert hinted["query"].endswith("\nTags: 1girl, cat ears\n")
+    assert "Tags" not in plain["query"] and hinted["key"] != plain["key"]

@@ -52,12 +52,15 @@ def prompt_set(controls: dict) -> str:
 # ---- root --------------------------------------------------------------------------------------
 
 
-def image_query(image_key: str, patch, controls: dict) -> dict:
+def image_query(image_key: str, hint: list[str], patch, controls: dict) -> dict:
+    """GBC's image query; with ``hint`` (``tag_hint``), the picture's tags close the prompt, as
+    they do a seeded root's element query."""
     spec = prompt_set(controls)
+    tag_line = f"\nTags: {', '.join(t.replace('_', ' ') for t in hint)}\n" if hint else ""
     return request(
-        trace.vlm_key("image_query", spec, image_key),
+        trace.vlm_key("image_query", spec, image_key, **({"tag_hint": True} if hint else {})),
         prompt(spec, "system_image"),
-        prompt(spec, "query_image"),
+        prompt(spec, "query_image") + tag_line,
         [[None, patch]],
         "image.json",
         MAX_TOKENS["image_query"],
