@@ -15,6 +15,7 @@ from kohakugbc.nodes.text import detectable, ref_count, singular
 from kohakugbc.program.controls import complete
 
 COUNT_TAG = re.compile(r"^(\d+)\+?(girl|boy|other)s?$")
+COUNT_SPELLING = re.compile(r"(?<!\w)(\d+)\+?(girls?|boys?|others?)(?!\w)")
 # Tags that name no object (scene, framing, meta), and head nouns of part tags
 NON_OBJECT_TAGS = {
     "solo",
@@ -138,8 +139,16 @@ def seed_descs(captions: dict) -> list:
 
 
 def grounded(name: str, texts: list[str]) -> str | None:
-    """The name as the captions spell it: exact, else its singular or plural."""
+    """The name as the captions spell it: exact, else its singular or plural. A count tag
+    (``1girl``, ``2boys``, ``6+girls``: booru tags spell a people count as one word) spells the
+    noun it counts (``other`` is a person), so the tags root finds its people too."""
     name = name.strip().lower()
+
+    def spelled(match: re.Match) -> str:
+        noun = "person" if match[2].rstrip("s") == "other" else match[2].rstrip("s")
+        return noun + ("" if match[1] == "1" else "s")
+
+    texts = [COUNT_SPELLING.sub(spelled, t) for t in texts]
     for candidate in (name, singular(name), name + "s"):
         if candidate and ref_count(texts, candidate) > 0:
             return candidate
