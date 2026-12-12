@@ -113,6 +113,22 @@ def _box(b: dict) -> list:
     return [b["left"], b["top"], b["right"], b["bottom"], b["confidence"]]
 
 
+def member_relations(compositions: list) -> list:
+    """One relation question per composition with two members or more: asked at the composition,
+    on the crop of its members' union, about the members themselves. The per-vertex pass asks a
+    vertex's children, and a member's children are its own parts, so the members of a set (``girl
+    1`` beside ``girl 2``) are never asked about each other (MGBC 0023: measured 0 relations
+    between the members of 40 multi-person pictures)."""
+    out = []
+    for q in compositions:
+        entities = [[part_id, text] for part_id, _, text in q["parts"]]
+        if len(entities) < 2:
+            continue
+        out.append({"kind": "relation", "vertex": q["names"][0][0], "box": bx.union(q["boxes"]),
+                    "entities": entities})
+    return out
+
+
 @node(outputs=["queries"])
 def relational_queries(image: dict, records: list, controls: dict) -> list:
     """The relation and composition questions the current records pose: compositions of every
@@ -133,6 +149,8 @@ def relational_queries(image: dict, records: list, controls: dict) -> list:
         c, r = _queries_for(v, by_id, image["key"], given)
         compositions += c
         relations += r
+    if controls["member_relations"]:
+        relations += member_relations(compositions)
     match controls["relational"]:
         case "relation":
             return relations
