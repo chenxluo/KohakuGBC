@@ -113,14 +113,23 @@ def _box(b: dict) -> list:
     return [b["left"], b["top"], b["right"], b["bottom"], b["confidence"]]
 
 
+PEOPLE = frozenset({"girl", "girls", "boy", "boys", "woman", "women", "man", "men", "male", "males",
+                    "female", "females", "person", "persons", "people", "character", "characters",
+                    "figure", "figures"})  # the words a person is named by; pilot.attrs keeps the same list
+
+
 def member_relations(compositions: list) -> list:
-    """One relation question per composition with two members or more: asked at the composition,
-    on the crop of its members' union, about the members themselves. The per-vertex pass asks a
-    vertex's children, and a member's children are its own parts, so the members of a set (``girl
-    1`` beside ``girl 2``) are never asked about each other (MGBC 0023: measured 0 relations
-    between the members of 40 multi-person pictures)."""
+    """One relation question per composition of people with two members or more: asked at the
+    composition, on the crop of its members' union, about the members themselves.
+
+    The per-vertex pass asks a vertex's children, and a member's children are its own parts, so the
+    members of a set (``girl 1`` beside ``girl 2``) are never asked about each other (MGBC 0023:
+    measured 0 relations between the members of 40 multi-person pictures). A set of parts (a pair of
+    stockings, two horns) is left out: their places are the boxes (MGBC 0030)."""
     out = []
     for q in compositions:
+        if not PEOPLE.intersection(re.split(r"[ _]+", q["names"][0][2])):  # the set's own text, not its parent's id
+            continue
         entities = [[part_id, text] for part_id, _, text in q["parts"]]
         if len(entities) < 2:
             continue
@@ -149,6 +158,8 @@ def relational_queries(image: dict, records: list, controls: dict) -> list:
         c, r = _queries_for(v, by_id, image["key"], given)
         compositions += c
         relations += r
+    if not controls["part_relations"]:  # 0030: a vertex's own parts place each other by their boxes
+        relations = [q for q in relations if not q["vertex"]]
     if controls["member_relations"]:
         relations += member_relations(compositions)
     match controls["relational"]:

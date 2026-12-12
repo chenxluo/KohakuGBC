@@ -47,9 +47,13 @@ DEFAULTS = {
     "adult": False,
     # the region captions describe the object, never the crop or the framing (MGBC 0025)
     "no_frame": False,
-    # a composition's members are asked about each other (MGBC 0023): the per-vertex pass asks a
-    # vertex's children, and a member's children are its own parts, so members never pair
+    # a composition's members are asked about each other when the set is people (MGBC 0029/0030):
+    # the per-vertex pass asks a vertex's children, and a member's children are its own parts, so
+    # members never pair
     "member_relations": False,
+    # the PoC asks a relation at every vertex with two children or more; a non-root vertex's
+    # children are its own parts, and their places are the boxes (MGBC 0030: off in our jobs)
+    "part_relations": True,
     # Tags on the finished graph (kohakugbc.nodes.tags): where, from which set, and a region's
     # threshold as a multiple of the tag's category threshold, how far (logits) below the best
     # region a region still holds the tag; tag_placement "top": the image and the vertices whose
