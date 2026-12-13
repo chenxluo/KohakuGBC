@@ -99,7 +99,10 @@ class TraceJobs(_Source):
         for key, job in sorted(self.trace.jobs.items()):
             controls = {"root": POC_ROOTS.get(arm, "text")}
             for name, value in job["inputs"].get("controls", {}).items():
-                controls[POC_CONTROLS.get(name, name)] = int(value) if value.isdigit() else value
+                # the PoC wrote its controls as strings (a digit string is a number); a machine's
+                # own controls (MGBC's bundles) are already numbers and words
+                name = POC_CONTROLS.get(name, name)
+                controls[name] = int(value) if isinstance(value, str) and value.isdigit() else value
             if self.override:
                 controls |= self.controls
             seeded = controls["root"] != "query"
