@@ -13,7 +13,7 @@
 ## The regions detection finds for the named entities inside the parent's box, one level down.
 @def (image, parent, entities, depth, cap, controls)detect(found):
     found = []
-    (image, parent, entities, cap)detect_request(request)
+    (image, parent, entities, cap, controls)detect_request(request)
     (request)has_texts(go)
     (go)branch(`run`, `skip`)
     run:
@@ -33,7 +33,7 @@
         (image, None, controls)picture(patch)
         (image, patch, tags, controls)image_query_request(request)
         (request)ask(answer)
-        (image, answer)image_root(root)
+        (image, answer, tags, controls)image_root(root)
     by_text:
         (image, captions, tags, None, controls)elements_request(request)
         (request)ask(reply)
@@ -50,6 +50,7 @@
     (root)first_record(records)
     (root, controls, given)root_entities(entities, depth, cap)
     (image, root, entities, depth, cap, controls)detect(found)
+    (records, found, controls)adopt_persons(records)
     (records, given)add_given(records)
 
 ## One region: it joins a vertex seen before, or it is described and its parts are detected.

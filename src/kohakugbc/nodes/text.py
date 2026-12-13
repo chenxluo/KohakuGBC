@@ -39,6 +39,15 @@ QUANTIFIERS = {
 }
 POSITIONS = {"right", "left", "top", "bottom", "front", "back", "side"}
 
+PEOPLE = frozenset({"girl", "girls", "boy", "boys", "woman", "women", "man", "men", "male", "males",
+                    "female", "females", "person", "persons", "people", "character", "characters",
+                    "figure", "figures"})  # the words a person is named by; pilot.attrs keeps the same list
+
+
+def is_person(text: str) -> bool:
+    """A name is a person's when one of its words is a person word (``girl``, ``female character``)."""
+    return bool(PEOPLE.intersection(re.split(r"[ _]+", text)))
+
 
 @lru_cache(maxsize=65536)
 def singular(text: str) -> str:

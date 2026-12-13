@@ -105,10 +105,12 @@ def image_query_request(image: dict, patch, tags, controls: dict) -> dict:
 
 
 @node(outputs=["root"])
-def image_root(image: dict, reply: str) -> dict:
+def image_root(image: dict, reply: str, tags, controls: dict) -> dict:
     """The image vertex from GBC's image query: detailed and concise captions, their elements."""
     out = parse.image(reply.replace("**", ""))
-    return {**record([["", "image", None]], None, out["descs"], out["entities"]), "raw": reply}
+    return {**record([["", "image", None]], None, out["descs"], out["entities"]), "raw": reply,
+            "persons": persons_of(tags, 0.0, controls["person_word"]),
+            "headcount": headcount_of(tags, 0.0)}
 
 
 # ---- seeded root -------------------------------------------------------------------------------
@@ -117,6 +119,31 @@ def image_root(image: dict, reply: str) -> dict:
 def general_tags(tags, threshold: float) -> list[str]:
     general = (tags or {}).get("general") or {}
     return [t for t, conf in sorted(general.items(), key=lambda kv: -kv[1]) if conf >= threshold]
+
+
+def persons_of(tags, threshold: float, word: str) -> list[str]:
+    """The words the image's detection asks for persons by (MGBC 0031): the nouns the count tags
+    name (``1girl``: girl, ``2boys``: boy), then ``word``; none when the picture is tagged
+    ``no humans``."""
+    general = general_tags(tags, threshold)
+    if "no humans" in general:
+        return []
+    nouns = []
+    for tag in general:
+        match = COUNT_TAG.match(tag)
+        if match:
+            noun = "person" if match[2] == "other" else match[2]
+            if noun not in nouns:
+                nouns.append(noun)
+    return [*nouns, word]
+
+
+def headcount_of(tags, threshold: float) -> int | None:
+    """How many people the count tags claim (``1girl``, ``2boys``, ``6+girls``; ``solo`` is one);
+    None when the tags do not say (MGBC 0031)."""
+    general = general_tags(tags, threshold)
+    counts = [int(match.group(1)) for match in map(COUNT_TAG.match, general) if match]
+    return sum(counts) if counts else (1 if "solo" in general else None)
 
 
 def tag_element(tag: str) -> tuple[str, str] | None:
@@ -195,7 +222,9 @@ def seeded_root(image: dict, captions: dict, tags, reply: str, controls: dict) -
         children.append([text, mult, text])
         if len(children) >= controls["max_top_level"]:
             break
-    return {**record([["", "image", None]], None, descs, children), "raw": reply}
+    return {**record([["", "image", None]], None, descs, children), "raw": reply,
+            "persons": persons_of(tags, controls["tag_threshold"], controls["person_word"]),
+            "headcount": headcount_of(tags, controls["tag_threshold"])}
 
 
 @node(outputs=["records"])

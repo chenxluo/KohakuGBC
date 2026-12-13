@@ -16,7 +16,7 @@ from kohakugbc.nodes.registry import node
 from kohakugbc.nodes.specs import chat as specs
 from kohakugbc.nodes.specs import detect as det
 from kohakugbc.nodes.specs import parse
-from kohakugbc.nodes.text import detectable, same_object, singular
+from kohakugbc.nodes.text import detectable, is_person, same_object, singular
 
 # ---- detection ---------------------------------------------------------------------------------
 
@@ -30,11 +30,14 @@ def root_entities(root: dict, controls: dict, given: list) -> tuple[list, int, i
 
 
 @node(outputs=["request"])
-def detect_request(image: dict, parent: dict, entities: list, cap) -> dict:
-    """The detector request for the detectable entities (at most ``cap``) in the parent's box."""
+def detect_request(image: dict, parent: dict, entities: list, cap, controls: dict) -> dict:
+    """The detector request for the detectable entities (at most ``cap``) in the parent's box;
+    at the image, with ``person_fallback``, the root's words for persons come last (MGBC 0031)."""
     texts = [e[2] for e in entities if detectable(e[2])]
     if cap is not None:
         texts = texts[:cap]
+    if controls["person_fallback"] and parent["box"] is None:
+        texts += [w for w in parent.get("persons") or [] if w not in texts]
     return det.request(image["key"], parent["box"], texts)
 
 
@@ -43,20 +46,75 @@ def has_texts(request: dict) -> bool:
     return bool(request["texts"])
 
 
+def _a_person_found(region: dict, kept: list, threshold: float) -> bool:
+    """A person already kept (found by a name of theirs, or by an earlier word): that region and
+    this one cover each other, or it holds this one."""
+    return any(
+        is_person(o["text"])
+        and (bx.overlapped(region["box"], o["box"], threshold)
+             or bx.overlap_area(region["box"], o["box"]) >= threshold * bx.area(region["box"]))
+        for o in kept
+    )
+
+
+def _over_headcount(kept: list, headcount) -> bool:
+    """The count tags said how many people there are, and as many are kept already."""
+    return headcount is not None and sum(is_person(o["text"]) for o in kept) >= headcount
+
+
+def _without_doubles(found: list, words: set, threshold: float, headcount) -> list:
+    """``found`` without the fallback words' regions that stand for a person already kept, and
+    without the ones beyond the count tags' number; each word's own regions numbered anew
+    (``girl``, or ``character_0``, ``character_1``)."""
+    kept = []
+    for r in found:
+        if r["text"] in words and (_a_person_found(r, kept, threshold)
+                                   or _over_headcount(kept, headcount)):
+            continue
+        kept.append(r)
+    out = []
+    for r in kept:
+        mine = [o for o in kept if o["text"] == r["text"]]
+        out.append(r if r["text"] not in words else
+                   {**r, "id": r["text"] if len(mine) == 1 else f"{r['text']}_{mine.index(r)}"})
+    return out
+
+
 @node(outputs=["found"])
 def detected(raw: dict, patch, request: dict, parent: dict, entities: list, depth, controls):
     """The regions the detector found, one level below the parent; at the maximum depth with
-    ``leaf_caption = "parent"``, each takes the caption the parent's reply wrote for it."""
+    ``leaf_caption = "parent"``, each takes the caption the parent's reply wrote for it.
+
+    The fallback words are asked for as sets, and their regions are the persons no name found:
+    one that a person already kept stands for is left out (MGBC 0031)."""
     named = {e[2]: e for e in entities}
-    asked = [named[t] for t in request["texts"]]
+    words = {t for t in request["texts"] if t not in named} if parent["box"] is None else set()
+    asked = [named.get(t) or [t, "multiple", t] for t in request["texts"]]
     size = [int(patch.shape[1]), int(patch.shape[0])]
     found = det.children(raw, size, request, asked, parent["box"], controls)
+    if words:
+        found = _without_doubles(found, words, controls["overlap_threshold"], parent.get("headcount"))
 
     captions = {}
     leaf = controls["leaf_caption"] == "parent" and depth >= controls["max_depth"]
     if leaf and parent["box"] is not None:
         captions = parse.feature_captions(parent.get("raw"))
     return [{**r, "depth": depth, "leaf": captions.get(r["text"])} for r in found]
+
+
+@node(outputs=["records"])
+def adopt_persons(records: list, found: list, controls: dict) -> list:
+    """The persons the fallback words found are the image's own children, named like the elements
+    its caption listed (MGBC 0031); the records as they are when the control is off, or every
+    word is among the image's children already or found none."""
+    named = {c[2] for c in records[0]["children"]}
+    found_words = {r["text"] for r in found}
+    new = [w for w in records[0].get("persons") or []
+           if controls["person_fallback"] and w in found_words and w not in named]
+    if not new:
+        return records
+    return [{**records[0], "children": [*records[0]["children"], *[[w, "entity", w] for w in new]]},
+            *records[1:]]
 
 
 # ---- joining a vertex seen before (BaseEntityQuery.query) ----------------------------------------

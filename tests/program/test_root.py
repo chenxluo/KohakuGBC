@@ -11,8 +11,7 @@ def test_the_tags_root_finds_the_people_a_count_tag_names():
     names = ("girl", "boys", "girls", "person", "persons")
     tags = {"general": {"1girl": 1.0, "blush": 1.0, "brown hair": 1.0, "cat ears": 1.0}}
     tags["general"]["solo"] = 1.0
-    out = root.seeded_root({"key": "k"}, {"detail": detail}, tags, "",
-                           {"root": "tags", "tag_threshold": 0.35, "max_top_level": 6})
+    out = root.seeded_root({"key": "k"}, {"detail": detail}, tags, "", complete({"root": "tags"}))
     assert out["children"] == [["girl", "single", "girl"], ["blush", "single", "blush"]]
 
 

@@ -16,7 +16,7 @@ from kohakugbc.nodes.registry import node
 from kohakugbc.nodes.specs import chat as specs
 from kohakugbc.nodes.specs import composition as comp
 from kohakugbc.nodes.specs import draw, parse
-from kohakugbc.nodes.text import detectable, singular
+from kohakugbc.nodes.text import detectable, is_person, singular
 
 CONCISE = r"\[([^\]]+)\]\s*\[([^\]]+)\]"
 RELATIONAL = ("relation", "composition")
@@ -113,11 +113,6 @@ def _box(b: dict) -> list:
     return [b["left"], b["top"], b["right"], b["bottom"], b["confidence"]]
 
 
-PEOPLE = frozenset({"girl", "girls", "boy", "boys", "woman", "women", "man", "men", "male", "males",
-                    "female", "females", "person", "persons", "people", "character", "characters",
-                    "figure", "figures"})  # the words a person is named by; pilot.attrs keeps the same list
-
-
 def member_relations(compositions: list) -> list:
     """One relation question per composition of people with two members or more: asked at the
     composition, on the crop of its members' union, about the members themselves.
@@ -128,7 +123,7 @@ def member_relations(compositions: list) -> list:
     stockings, two horns) is left out: their places are the boxes (MGBC 0030)."""
     out = []
     for q in compositions:
-        if not PEOPLE.intersection(re.split(r"[ _]+", q["names"][0][2])):  # the set's own text, not its parent's id
+        if not is_person(q["names"][0][2]):  # the set's own text, not its parent's id
             continue
         entities = [[part_id, text] for part_id, _, text in q["parts"]]
         if len(entities) < 2:

@@ -54,6 +54,11 @@ DEFAULTS = {
     # the PoC asks a relation at every vertex with two children or more; a non-root vertex's
     # children are its own parts, and their places are the boxes (MGBC 0030: off in our jobs)
     "part_relations": True,
+    # the image's own detection also asks for persons by the root's words (the count tags' nouns,
+    # then person_word; MGBC 0031): a person the caption names by a name the detector does not
+    # know is found by those instead, as many as the count tags say
+    "person_fallback": False,
+    "person_word": "character",
     # Tags on the finished graph (kohakugbc.nodes.tags): where, from which set, and a region's
     # threshold as a multiple of the tag's category threshold, how far (logits) below the best
     # region a region still holds the tag; tag_placement "top": the image and the vertices whose
