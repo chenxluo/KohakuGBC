@@ -149,8 +149,10 @@ def build(*layers) -> tuple:
     return parts.machine, parts.source, parts.sink
 
 
-def build_parts(*layers) -> Parts:
-    """The machine with its source and sink, lanes (by slot) and slots."""
+def build_parts(*layers, wrap=None) -> Parts:
+    """The machine with its source and sink, lanes (by slot) and slots. ``wrap(slots)`` sees the
+    slots after their entries built them and before their lanes are made: a layer that goes
+    around a slot's units or its adapter (MGBC's reply recording and replay)."""
     cfg = cfg_layers.load(*layers)
     m = cfg["machine"]
 
@@ -163,6 +165,8 @@ def build_parts(*layers) -> Parts:
             "never reaches a snapshot boundary"
         )
     slots = registry.build(cfg["engines"])
+    if wrap is not None:
+        wrap(slots)
 
     # Every engine's memory on every device, before any unit loads a weight
     placement.check(

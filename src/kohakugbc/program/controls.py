@@ -54,6 +54,9 @@ DEFAULTS = {
     # the PoC asks a relation at every vertex with two children or more; a non-root vertex's
     # children are its own parts, and their places are the boxes (MGBC 0030: off in our jobs)
     "part_relations": True,
+    # a VLM request that fails fails the job instead of answering an empty reply, as the graph
+    # reads one (MGBC 0033: strict ask)
+    "strict_ask": False,
     # the image's own detection also asks for persons by the root's words (the count tags' nouns,
     # then person_word; MGBC 0031): a person the caption names by a name the detector does not
     # know is found by those instead, as many as the count tags say

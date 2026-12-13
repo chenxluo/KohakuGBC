@@ -99,7 +99,15 @@ def relate_mode(controls: dict) -> str:
     return controls["relate"]
 
 
+class AskFailed(RuntimeError):
+    """A VLM request that failed in a job that does not read empty replies (``strict_ask``)."""
+
+
 @node(outputs=["reply"])
-def no_reply(err) -> str:
-    """A request that failed answers with an empty reply, as GBC reads one."""
+def failed(err: dict, controls: dict) -> str:
+    """A request that failed: with ``strict_ask`` it fails the job here (the graph would
+    otherwise degrade silently and the job still count as done); else an empty reply, as GBC
+    reads one (MGBC 0033)."""
+    if controls["strict_ask"]:
+        raise AskFailed(f"{err['node']}: {err['kind']}: {err['message']}")
     return ""

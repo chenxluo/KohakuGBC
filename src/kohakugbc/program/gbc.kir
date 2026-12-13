@@ -2,13 +2,14 @@
 ## controls in; the GBC graph and its counts out.
 @use "gbc"
 
-## Ask the VLM; a request that fails answers with an empty reply, as GBC reads one.
-@def (request)ask(reply):
+## Ask the VLM. A request that fails answers with an empty reply, as GBC reads one; with
+## controls.strict_ask it fails the job instead (MGBC 0033).
+@def (request, controls)ask(reply):
     @try:
         @hint lane="vlm"
         (request)chat(reply)
     @except err:
-        (err)no_reply(reply)
+        (err, controls)failed(reply)
 
 ## The regions detection finds for the named entities inside the parent's box, one level down.
 @def (image, parent, entities, depth, cap, controls)detect(found):
@@ -32,17 +33,17 @@
         @hint lane="cpu"
         (image, None, controls)picture(patch)
         (image, patch, tags, controls)image_query_request(request)
-        (request)ask(answer)
+        (request, controls)ask(answer)
         (image, answer, tags, controls)image_root(root)
     by_text:
         (image, captions, tags, None, controls)elements_request(request)
-        (request)ask(reply)
+        (request, controls)ask(reply)
         (image, captions, tags, reply, controls)seeded_root(root)
     by_image_text:
         @hint lane="cpu"
         (image, None, controls)picture(patch)
         (image, captions, tags, patch, controls)elements_request(request)
-        (request)ask(reply)
+        (request, controls)ask(reply)
         (image, captions, tags, reply, controls)seeded_root(root)
     by_tags:
         (image, captions, tags, "", controls)seeded_root(root)
@@ -75,7 +76,7 @@
             @hint lane="cpu"
             (image, region, controls)picture(patch)
             (image, region, patch, controls)entity_request(request)
-            (request)ask(answer)
+            (request, controls)ask(answer)
             (answer)model_reply(reply)
         (region, reply)entity_record(record)
         (record, region, controls)parts(entities, depth, cap, look)
@@ -94,7 +95,7 @@
         @hint lane="cpu"
         (image, regions, controls)pictures(patches)
         (image, regions, patches)entity_batch_request(request)
-        (request)ask(reply)
+        (request, controls)ask(reply)
         (regions, reply)batch_replies(replies)
     own_requests:
 
@@ -127,7 +128,7 @@
     @hint lane="cpu"
     (image, None, controls)picture(patch)
     (image, records, patch, controls)coverage_request(request)
-    (request)ask(reply)
+    (request, controls)ask(reply)
     (records, reply, controls)coverage_root(records, entities, grew)
     (grew)branch(`detect_new`, `nothing`)
     detect_new:
@@ -144,7 +145,7 @@
     one:
         @hint lane="cpu"
         (image, q, controls)relational_request(request)
-        (request)ask(reply)
+        (request, controls)ask(reply)
         (q, request, reply)relational_record(record)
     (records, answered)extend(records)
 

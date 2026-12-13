@@ -8,7 +8,7 @@ library `gbc`. Every value is passed and returned; no node mutates its inputs.
 
 | `@def` | Does |
 |---|---|
-| `ask` | a VLM request; a failed request answers with an empty reply, as GBC reads one |
+| `ask` | a VLM request; a failed request answers with an empty reply, as GBC reads one, or with `strict_ask` fails the job (MGBC 0033) |
 | `detect` | the regions detection finds for named entities in a parent's box, one level down |
 | `root` | the image vertex: GBC's image query, or existing captions (text, image and text, tags); then the elements given with their boxes |
 | `expand` | one region: it joins a vertex seen before (`register`), or it is described and its parts detected |
