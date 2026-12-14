@@ -69,3 +69,26 @@ def test_a_caption_in_a_script_without_word_bounds_grounds_its_elements():
     out = root.seeded_root({"key": "k"}, {"detail": detail}, None, reply, complete({"root": "text"}))
     assert [c[0] for c in out["children"]] == ["年轻人", "混凝土矮墙", "スマートフォン"]
     assert root.grounded("woman", ["A woman."]) == "woman" and root.grounded("oman", ["A woman."]) is None
+
+
+def test_english_names_ask_the_detector_by_the_element_s_english_name():
+    """``english_names``: the element query also asks for each element's English name, and the
+    detector is asked by it; SAM 3 finds nothing asked in Chinese or Japanese, so a root named
+    in those scripts had nothing to detect (MGBC 0041). Off, the reply's English names are ignored."""
+    detail = "画面中有六位年轻人并排坐在户外的混凝土矮墙上。"
+    reply = json.dumps({"elements": [
+        {"name": "年轻人", "name_en": "young people", "multiplicity": "multiple", "person": True},
+        {"name": "混凝土矮墙", "name_en": "concrete wall", "multiplicity": "single"},
+    ]})
+    on = complete({"root": "text", "english_names": True, "person_mark": True})
+    out = root.seeded_root({"key": "k"}, {"detail": detail}, None, reply, on)
+    assert out["children"] == [["young people", "multiple", "young people"], ["concrete wall", "single", "concrete wall"]]
+    assert out["person_elements"] == ["young people", "young person"]  # the name asked and its singular
+    off = complete({"root": "text"})
+    assert root.seeded_root({"key": "k"}, {"detail": detail}, None, reply, off)["children"] == [
+        ["年轻人", "multiple", "年轻人"], ["混凝土矮墙", "single", "混凝土矮墙"]]
+    asked = root.elements_request({"key": "k"}, {"detail": detail}, None, None, on)
+    plain = root.elements_request({"key": "k"}, {"detail": detail}, None, None, off)
+    assert "name_en" in asked["system"] and "name_en" not in plain["system"]
+    assert asked["schema"]["properties"]["elements"]["items"]["required"] == ["name", "multiplicity", "person", "name_en"]
+    assert asked["key"] != plain["key"]

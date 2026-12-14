@@ -69,6 +69,10 @@ DEFAULTS = {
     # each person of the finished graph is asked their pose, expression and action, once, on
     # their own crop (MGBC 0023 item 7): replies for MGBC's Overlay, no vertices
     "person_attrs": False,
+    # the root element query also asks for each element's English name, and the detector is asked
+    # by it (MGBC 0041): a caption in another script names its objects in that script, and the
+    # detector finds nothing when asked in it
+    "english_names": False,
     # Tags on the finished graph (kohakugbc.nodes.tags): where, from which set, and a region's
     # threshold as a multiple of the tag's category threshold, how far (logits) below the best
     # region a region still holds the tag; tag_placement "top": the image and the vertices whose

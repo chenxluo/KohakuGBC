@@ -51,6 +51,25 @@ def _with_person(name: str) -> dict:
     return s
 
 
+ENGLISH_RULE = (
+    'For each element, also give "name_en": the same object in English, because the detector is '
+    "asked in English. A common noun or a short noun phrase of one to four words, in lowercase "
+    "and without articles, as many in number as the name (\"woman\", \"concrete wall\", "
+    "\"broadleaf trees\"). When the captions are written in English, name_en is the name itself."
+)
+
+
+def _with_english(name) -> dict:
+    """A root element schema with a required ``name_en`` string on each element (MGBC 0041);
+    ``name`` is a schema's name or a schema already extended."""
+    s = copy.deepcopy(name if isinstance(name, dict) else schema(name))
+    item = s["properties"]["elements"]["items"]
+    item["properties"]["name_en"] = {"type": "string", "minLength": 1, "maxLength": 60}
+    if "name_en" not in item["required"]:
+        item["required"].append("name_en")
+    return s
+
+
 def request(key: str, system, query: str, images: list, schema_name, max_tokens: int) -> dict:
     return {
         "key": key,
@@ -128,19 +147,24 @@ def seed_elements(image_key: str, captions: dict, tags: list[str], patch, contro
         .replace("{image_line}", image_line)
     )
     pmark = bool(controls.get("person_mark"))
+    english = bool(controls.get("english_names"))
     system = prompt("seeded", "system_elements").replace(
         "{max_elements}", str(controls["max_top_level"])
     )
     if pmark:
         system += "\n\n" + PERSON_RULE
+    if english:
+        system += "\n\n" + ENGLISH_RULE
     key = trace.vlm_key(
         "seed_elements", "seeded", image_key, source=source, tag_hint=controls["tag_hint"],
         **({"person_mark": True} if pmark else {}),
+        **({"english_names": True} if english else {}),
     )
     images = [] if patch is None else [[None, patch]]
+    schema_ = _with_person("seed_elements.json") if pmark else "seed_elements.json"
     return request(
         key, system, query, images,
-        _with_person("seed_elements.json") if pmark else "seed_elements.json", 400,
+        _with_english(schema_) if english else schema_, 400,
     )
 
 

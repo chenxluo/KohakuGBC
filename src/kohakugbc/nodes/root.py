@@ -207,13 +207,16 @@ def _char_names(tags) -> set[str]:
     return out
 
 
-def _proposed(reply: str) -> list[tuple[str, str, bool]]:
+def _proposed(reply: str) -> list[tuple[str, str, str, bool]]:
+    """Each proposed element: the name as the captions spell it, its English name where the reply
+    gives one, its multiplicity, and whether it is a person."""
     items = []
     for item in (parse.load_json(reply) or {}).get("elements") or []:
         if isinstance(item, dict) and str(item.get("name", "")).strip():
             mult = str(item.get("multiplicity", "single")).lower()
             items.append((
                 str(item["name"]),
+                str(item.get("name_en") or "").strip().lower(),
                 mult if mult in parse.MULTIPLICITIES else "single",
                 item.get("person") is True,
             ))
@@ -223,19 +226,21 @@ def _proposed(reply: str) -> list[tuple[str, str, bool]]:
 @node(outputs=["root"])
 def seeded_root(image: dict, captions: dict, tags, reply: str, controls: dict) -> dict:
     """The image vertex from existing captions; its elements from the element reply, or from the
-    tags (``root = "tags"``), each grounded in the captions."""
+    tags (``root = "tags"``), each grounded in the captions. With ``english_names``, an element
+    the reply also named in English is asked for by that name (MGBC 0041)."""
     descs = seed_descs(captions)
     texts = [d[0] for d in descs]
     if controls["root"] == "tags":
-        proposed = [(*e, False) for e in map(tag_element, general_tags(tags, controls["tag_threshold"])) if e]
+        proposed = [(e[0], "", e[1], False) for e in map(tag_element, general_tags(tags, controls["tag_threshold"])) if e]
     else:
         proposed = _proposed(reply)
 
     persons = persons_of(tags, controls["tag_threshold"], controls["person_word"])
     pmark = bool(controls.get("person_mark"))
     skip_proper = _char_names(tags) if (pmark and controls["person_fallback"] and persons) else set()
+    english = bool(controls.get("english_names"))
     children, seen, person_elems = [], set(), []
-    for name, mult, is_p in proposed:
+    for name, name_en, mult, is_p in proposed:
         text = grounded(name, texts)
         if text is None or not detectable(text):
             continue
@@ -243,12 +248,14 @@ def seeded_root(image: dict, captions: dict, tags, reply: str, controls: dict) -
             # proper character names miss or misbox in SAM 3 (dantsu flame -> flame, rio -> hair):
             # let person_fallback detect the person by generic word; canonical name comes from tags
             continue
-        if singular(text) in seen:
+        # the detector is asked in English: a caption in another script names its objects in it
+        asked = name_en if english and name_en else text
+        if not detectable(asked) or singular(asked) in seen:
             continue
-        seen.add(singular(text))
-        children.append([text, mult, text])
+        seen.add(singular(asked))
+        children.append([asked, mult, asked])
         if is_p and pmark:
-            for form in (text, singular(text)):
+            for form in (asked, singular(asked)):
                 if form and form not in person_elems:
                     person_elems.append(form)
         if len(children) >= controls["max_top_level"]:
