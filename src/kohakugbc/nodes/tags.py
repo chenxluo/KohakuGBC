@@ -120,7 +120,8 @@ def targets(vertices: list, placement: str) -> list[dict]:
 def tag_request(image: dict, graph: str, tags, controls: dict) -> dict:
     """The tagger's request: the whole image fitted to 1008 px; ``regions`` tagging, the target
     vertices (``targets``) as ``crops`` (``tag_regions = "crop"``, each its own picture) or as
-    boxes pooled from the whole image's tokens (``"pool"``); the job's tags to score."""
+    boxes pooled from the whole image's tokens (``"pool"``); the job's tags to score. ``image``
+    is the picture's key, for whoever records the request (the tagger does not read it)."""
     regions, crops = {}, {}
     if controls["tagging"] == "regions":
         for v in targets(json.loads(graph)["vertices"], controls["tag_placement"]):
@@ -134,7 +135,8 @@ def tag_request(image: dict, graph: str, tags, controls: dict) -> dict:
                 regions[v["vertex_id"]] = box
     candidates = given_tags(tags) if controls["tag_source"] != "tagger" else []
     picture = _capped(images.cut(image, None))
-    return {"picture": picture, "regions": regions, "crops": crops, "candidates": candidates}
+    return {"picture": picture, "regions": regions, "crops": crops, "candidates": candidates,
+            "image": image.get("key")}
 
 
 def _structure(vertices: list) -> tuple[dict, dict]:
