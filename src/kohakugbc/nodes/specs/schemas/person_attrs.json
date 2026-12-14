@@ -4,8 +4,8 @@
   "required": ["present", "pose", "expression", "action"],
   "properties": {
     "present": {"type": "boolean"},
-    "pose": {"type": "string", "maxLength": 200},
-    "expression": {"type": "string", "maxLength": 120},
-    "action": {"type": "string", "maxLength": 200}
+    "pose": {"type": "string", "maxLength": 300},
+    "expression": {"type": "string", "maxLength": 160},
+    "action": {"type": "string", "maxLength": 300}
   }
 }

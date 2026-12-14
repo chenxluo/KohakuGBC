@@ -23,7 +23,7 @@ from kohakugbc.nodes.text import is_person
 
 MARGIN = 0.15  # of the person box's own side: the crop keeps a little around them (MGBC 0027's rule, smaller)
 SYSTEM = """You read one person in an animated picture. Answer about that person alone, in plain
-standard words:
+standard English words (never another language, whatever language the picture is lettered in):
 - pose: the person's visual body posture and stance (how their body, head, and limbs are
 positioned).
 - expression: their facial expression.
