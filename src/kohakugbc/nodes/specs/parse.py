@@ -55,7 +55,8 @@ def reply_ok(text: str, schema_name: str | None, schema: dict | None) -> bool:
     when the request has no schema)."""
     if schema is None:
         return True
-    obj = READERS.get(schema_name, load_json)(text)
+    reader = READERS.get(schema_name, load_json) if isinstance(schema_name, str) else load_json
+    obj = reader(text)
     return obj is not None and all(k in obj for k in schema.get("required", []))
 
 
@@ -69,6 +70,23 @@ def _items(obj: dict, key: str) -> list[tuple[str, str]]:
         if name:
             items.append((name, mult if mult in MULTIPLICITIES else "single"))
     return items
+
+
+def person_names(reply: str) -> list[str]:
+    """Names (lower case, and their singular forms) of elements marked ``person: true`` in a root
+    reply (MGBC 0035)."""
+    obj = load_json(reply)
+    if obj is None:
+        return []
+    out: list[str] = []
+    for item in obj.get("elements") or []:
+        if isinstance(item, dict) and item.get("person") is True:
+            name = str(item.get("name", "")).strip().lower()
+            if name:
+                for form in (name, singular(name)):
+                    if form and form not in out:
+                        out.append(form)
+    return out
 
 
 # ---- JSON replies to the 2024 layout (gbcpoc.vlm.json_format) ---------------------------------

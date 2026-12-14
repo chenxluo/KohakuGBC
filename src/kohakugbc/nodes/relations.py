@@ -6,6 +6,7 @@ choices (the phrase naming a set of children, the relation count, the compositio
 drawn from ``draw.rng`` keyed by what is asked.
 """
 
+import json
 import re
 
 from kohakugbc.graph import to_text
@@ -113,7 +114,7 @@ def _box(b: dict) -> list:
     return [b["left"], b["top"], b["right"], b["bottom"], b["confidence"]]
 
 
-def member_relations(compositions: list) -> list:
+def member_relations(compositions: list, by_id: dict | None = None) -> list:
     """One relation question per composition of people with two members or more: asked at the
     composition, on the crop of its members' union, about the members themselves.
 
@@ -123,7 +124,10 @@ def member_relations(compositions: list) -> list:
     stockings, two horns) is left out: their places are the boxes (MGBC 0030)."""
     out = []
     for q in compositions:
-        if not is_person(q["names"][0][2]):  # the set's own text, not its parent's id
+        is_people = is_person(q["names"][0][2]) or any(
+            (by_id or {}).get(pid, {}).get("person") for pid, _, _ in q["parts"]
+        )
+        if not is_people:  # the set's own text, not its parent's id
             continue
         entities = [[part_id, text] for part_id, _, text in q["parts"]]
         if len(entities) < 2:
@@ -156,7 +160,7 @@ def relational_queries(image: dict, records: list, controls: dict) -> list:
     if not controls["part_relations"]:  # 0030: a vertex's own parts place each other by their boxes
         relations = [q for q in relations if not q["vertex"]]
     if controls["member_relations"]:
-        relations += member_relations(compositions)
+        relations += member_relations(compositions, by_id)
     match controls["relational"]:
         case "relation":
             return relations
@@ -229,4 +233,12 @@ def extend(records: list, answered: list) -> list:
 @node(outputs=["graph", "stats"])
 def to_gbc(image: dict, records: list, controls: dict) -> tuple:
     """The GBC graph of the records (JSON text) and its counts."""
-    return to_text(records, image["path"], image["size"])
+    text, counts = to_text(records, image["path"], image["size"])
+    marked = {r["ids"][0][0] for r in records if r.get("person") and r.get("descs")}
+    if text is not None and marked:
+        graph = json.loads(text)
+        for v in graph.get("vertices") or ():
+            if v["vertex_id"] in marked:
+                v["person"] = True
+        text = json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
+    return text, counts

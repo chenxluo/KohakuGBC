@@ -55,7 +55,7 @@ def people(graph: dict) -> list[dict]:
                   and any(e.get("source") == "" for e in v.get("in_edges") or [])}
     words = [v for v in vertices
              if v.get("label") == "entity" and (v.get("bbox") or {}).get("left") is not None
-             and is_person(v.get("vertex_id") or "")
+             and (v.get("person") or is_person(v.get("vertex_id") or ""))
              and any(e.get("source") in top for e in v.get("in_edges") or [])]
     ids = [v["vertex_id"] for v in words]
     out = []

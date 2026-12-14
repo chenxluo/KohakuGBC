@@ -289,7 +289,10 @@ class VllmUnit(EngineBase):
                 prompt = {"prompt": text}
                 if pictures:
                     prompt["multi_modal_data"] = {"image": pictures}
-            schema = specs.schema(request["schema"]) if request["schema"] else None
+            raw_schema = request["schema"]
+            schema = (
+                raw_schema if isinstance(raw_schema, dict) else specs.schema(raw_schema)
+            ) if raw_schema else None
             grammar = schema is not None and self.structured != "prompt"
             vllm_grammar = grammar and self.structured == "grammar"
             kohaku = grammar and self.structured == "kohaku"

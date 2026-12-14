@@ -69,7 +69,12 @@ def openai_body(
         "max_tokens": request["max_tokens"],
         **sampling,
     }
-    schema = specs.schema(request["schema"]) if request["schema"] and grammar else None
+    raw_schema = request["schema"]
+    schema = (
+        (raw_schema if isinstance(raw_schema, dict) else specs.schema(raw_schema))
+        if raw_schema and grammar
+        else None
+    )
     format_ = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
     if kohaku and flavour != "vllm":
         raise ValueError(f"KohakuvLLM's grammar needs the vllm flavour, not {flavour!r}")

@@ -9,6 +9,7 @@ server's request (``kohakugbc.engines.vlm``). The prompts are the PoC's JSON pro
 ``json_batch``, ``coverage``, ``seeded``.
 """
 
+import copy
 import json
 from functools import cache
 from pathlib import Path
@@ -29,6 +30,25 @@ def prompt(spec: str, name: str) -> str:
 @cache
 def schema(name: str) -> dict:
     return json.loads((HERE / "schemas" / name).read_text(encoding="utf-8"))
+
+
+PERSON_RULE = (
+    'For each element in "elements", set "person" to true when it names a person or humanoid '
+    "character (including proper names and roles such as warrior, mermaid, fairy, knight or idol), "
+    "and false for everything else (clothing, body parts, objects, animals, background, text). "
+    "Never omit an element because of this field."
+)
+
+
+@cache
+def _with_person(name: str) -> dict:
+    """A root element schema with a required ``person`` boolean on each element (MGBC 0035)."""
+    s = copy.deepcopy(schema(name))
+    item = s["properties"]["elements"]["items"]
+    item["properties"]["person"] = {"type": "boolean"}
+    if "person" not in item["required"]:
+        item["required"].append("person")
+    return s
 
 
 def request(key: str, system, query: str, images: list, schema_name, max_tokens: int) -> dict:
@@ -59,16 +79,21 @@ def image_query(image_key: str, hint: list[str], patch, controls: dict) -> dict:
     spec = prompt_set(controls)
     tag_line = f"\nTags: {', '.join(t.replace('_', ' ') for t in hint)}\n" if hint else ""
     adult = bool(controls.get("adult"))
+    pmark = bool(controls.get("person_mark"))
     system = prompt(spec, "system_image")
+    if pmark:
+        system += "\n\n" + PERSON_RULE
     if adult:
         system += "\n\n" + prompt(spec, "adult") + "\n\n" + prompt(spec, "adult_image")
+    base_schema = "image_adult.json" if adult else "image.json"
     return request(
         trace.vlm_key("image_query", spec, image_key, **({"tag_hint": True} if hint else {}),
-                      **({"adult": True} if adult else {})),
+                      **({"adult": True} if adult else {}),
+                      **({"person_mark": True} if pmark else {})),
         system,
         prompt(spec, "query_image") + tag_line,
         [[None, patch]],
-        "image_adult.json" if adult else "image.json",
+        _with_person(base_schema) if pmark else base_schema,
         MAX_TOKENS["image_query"],
     )
 
@@ -102,14 +127,21 @@ def seed_elements(image_key: str, captions: dict, tags: list[str], patch, contro
         .replace("{tag_line}", tag_line)
         .replace("{image_line}", image_line)
     )
+    pmark = bool(controls.get("person_mark"))
     system = prompt("seeded", "system_elements").replace(
         "{max_elements}", str(controls["max_top_level"])
     )
+    if pmark:
+        system += "\n\n" + PERSON_RULE
     key = trace.vlm_key(
-        "seed_elements", "seeded", image_key, source=source, tag_hint=controls["tag_hint"]
+        "seed_elements", "seeded", image_key, source=source, tag_hint=controls["tag_hint"],
+        **({"person_mark": True} if pmark else {}),
     )
     images = [] if patch is None else [[None, patch]]
-    return request(key, system, query, images, "seed_elements.json", 400)
+    return request(
+        key, system, query, images,
+        _with_person("seed_elements.json") if pmark else "seed_elements.json", 400,
+    )
 
 
 def coverage(image_key: str, labels: list[str], patch, controls: dict) -> dict:

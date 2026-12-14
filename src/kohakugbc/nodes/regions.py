@@ -46,11 +46,15 @@ def has_texts(request: dict) -> bool:
     return bool(request["texts"])
 
 
+def _is_person(region: dict) -> bool:
+    return bool(region.get("person")) or is_person(region["text"])
+
+
 def _a_person_found(region: dict, kept: list, threshold: float) -> bool:
     """A person already kept (found by a name of theirs, or by an earlier word): that region and
     this one cover each other, or it holds this one."""
     return any(
-        is_person(o["text"])
+        _is_person(o)
         and (bx.overlapped(region["box"], o["box"], threshold)
              or bx.overlap_area(region["box"], o["box"]) >= threshold * bx.area(region["box"]))
         for o in kept
@@ -59,8 +63,7 @@ def _a_person_found(region: dict, kept: list, threshold: float) -> bool:
 
 def _over_headcount(kept: list, headcount) -> bool:
     """The count tags said how many people there are, and as many are kept already."""
-    return headcount is not None and sum(is_person(o["text"]) for o in kept) >= headcount
-
+    return headcount is not None and sum(_is_person(o) for o in kept) >= headcount
 
 def _without_doubles(found: list, words: set, threshold: float, headcount) -> list:
     """``found`` without the fallback words' regions that stand for a person already kept, and
@@ -92,9 +95,17 @@ def detected(raw: dict, patch, request: dict, parent: dict, entities: list, dept
     asked = [named.get(t) or [t, "multiple", t] for t in request["texts"]]
     size = [int(patch.shape[1]), int(patch.shape[0])]
     found = det.children(raw, size, request, asked, parent["box"], controls)
+    if parent["box"] is None:
+        marked = set(parent.get("person_elements") or ())
+        if marked:
+            found = [
+                {**r, "person": True}
+                if (r["text"].lower() in marked or singular(r["text"]) in marked)
+                else r
+                for r in found
+            ]
     if words:
         found = _without_doubles(found, words, controls["overlap_threshold"], parent.get("headcount"))
-
     captions = {}
     leaf = controls["leaf_caption"] == "parent" and depth >= controls["max_depth"]
     if leaf and parent["box"] is not None:
@@ -216,7 +227,11 @@ def entity_record(region: dict, reply: str) -> dict:
     reply says the entity is absent or cannot be read."""
     out = parse.entity(reply, region["id"], region["text"])
     ids = [[region["id"], "entity", region["text"]]]
-    return {**record(ids, region["box"], out["descs"], out["entities"]), "raw": reply}
+    return {
+        **record(ids, region["box"], out["descs"], out["entities"]),
+        "raw": reply,
+        **({"person": True} if region.get("person") else {}),
+    }
 
 
 @node(outputs=["entities", "depth", "cap", "look"])
@@ -245,6 +260,7 @@ def add_result(records: list, region: dict, record, target) -> list:
                 **rec,
                 "ids": [*rec["ids"], [region["id"], "entity", region["text"]]],
                 "box": bx.union([rec["box"], region["box"]]),
+                **({"person": True} if region.get("person") else {}),
             }
         out.append(rec)
     return out

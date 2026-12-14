@@ -11,7 +11,7 @@ from kohakugbc.graph.records import DESC_LABELS, record
 from kohakugbc.nodes.registry import node
 from kohakugbc.nodes.specs import chat as specs
 from kohakugbc.nodes.specs import parse
-from kohakugbc.nodes.text import detectable, ref_count, singular
+from kohakugbc.nodes.text import detectable, is_person, ref_count, singular
 from kohakugbc.program.controls import complete
 
 COUNT_TAG = re.compile(r"^(\d+)\+?(girl|boy|other)s?$")
@@ -108,10 +108,11 @@ def image_query_request(image: dict, patch, tags, controls: dict) -> dict:
 def image_root(image: dict, reply: str, tags, controls: dict) -> dict:
     """The image vertex from GBC's image query: detailed and concise captions, their elements."""
     out = parse.image(reply.replace("**", ""))
+    marked = parse.person_names(reply) if controls.get("person_mark") else []
     return {**record([["", "image", None]], None, out["descs"], out["entities"]), "raw": reply,
             "persons": persons_of(tags, 0.0, controls["person_word"]),
-            "headcount": headcount_of(tags, 0.0)}
-
+            "headcount": headcount_of(tags, 0.0),
+            **({"person_elements": marked} if marked else {})}
 
 # ---- seeded root -------------------------------------------------------------------------------
 
@@ -191,12 +192,31 @@ def elements_request(image: dict, captions: dict, tags, patch, controls: dict) -
     return specs.seed_elements(image["key"], captions, hint, patch, controls)
 
 
-def _proposed(reply: str) -> list[tuple[str, str]]:
+def _char_names(tags) -> set[str]:
+    """Proper-name forms from the picture's character tags (``rio (blue archive)`` -> ``rio``,
+    ``hakurei reimu`` -> ``hakurei reimu``, ``hakurei``, ``reimu``; MGBC 0035)."""
+    out: set[str] = set()
+    for tag in (tags or {}).get("character") or ():
+        base = re.sub(r"\s*\(.*?\)", "", str(tag).replace("_", " ")).strip().lower()
+        if not base:
+            continue
+        out.add(base)
+        for tok in base.split():
+            if len(tok) >= 3:
+                out.add(tok)
+    return out
+
+
+def _proposed(reply: str) -> list[tuple[str, str, bool]]:
     items = []
     for item in (parse.load_json(reply) or {}).get("elements") or []:
         if isinstance(item, dict) and str(item.get("name", "")).strip():
             mult = str(item.get("multiplicity", "single")).lower()
-            items.append((str(item["name"]), mult if mult in parse.MULTIPLICITIES else "single"))
+            items.append((
+                str(item["name"]),
+                mult if mult in parse.MULTIPLICITIES else "single",
+                item.get("person") is True,
+            ))
     return items
 
 
@@ -207,25 +227,36 @@ def seeded_root(image: dict, captions: dict, tags, reply: str, controls: dict) -
     descs = seed_descs(captions)
     texts = [d[0] for d in descs]
     if controls["root"] == "tags":
-        proposed = [e for e in map(tag_element, general_tags(tags, controls["tag_threshold"])) if e]
+        proposed = [(*e, False) for e in map(tag_element, general_tags(tags, controls["tag_threshold"])) if e]
     else:
         proposed = _proposed(reply)
 
-    children, seen = [], set()
-    for name, mult in proposed:
+    persons = persons_of(tags, controls["tag_threshold"], controls["person_word"])
+    pmark = bool(controls.get("person_mark"))
+    skip_proper = _char_names(tags) if (pmark and controls["person_fallback"] and persons) else set()
+    children, seen, person_elems = [], set(), []
+    for name, mult, is_p in proposed:
         text = grounded(name, texts)
         if text is None or not detectable(text):
+            continue
+        if is_p and pmark and not is_person(text) and text in skip_proper:
+            # proper character names miss or misbox in SAM 3 (dantsu flame -> flame, rio -> hair):
+            # let person_fallback detect the person by generic word; canonical name comes from tags
             continue
         if singular(text) in seen:
             continue
         seen.add(singular(text))
         children.append([text, mult, text])
+        if is_p and pmark:
+            for form in (text, singular(text)):
+                if form and form not in person_elems:
+                    person_elems.append(form)
         if len(children) >= controls["max_top_level"]:
             break
     return {**record([["", "image", None]], None, descs, children), "raw": reply,
-            "persons": persons_of(tags, controls["tag_threshold"], controls["person_word"]),
-            "headcount": headcount_of(tags, controls["tag_threshold"])}
-
+            "persons": persons,
+            "headcount": headcount_of(tags, controls["tag_threshold"]),
+            **({"person_elements": person_elems} if person_elems else {})}
 
 @node(outputs=["now"])
 def level_wanted(controls: dict) -> bool:

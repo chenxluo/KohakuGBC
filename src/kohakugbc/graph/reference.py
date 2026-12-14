@@ -186,6 +186,7 @@ def _vertex(node: dict, mapping: dict) -> dict:
         "out_edges": out_edges,
         "sub_masks": [],
         "super_masks": [],
+        **({"person": True} if node.get("person") else {}),
     }
 
 

@@ -62,6 +62,10 @@ DEFAULTS = {
     # know is found by those instead, as many as the count tags say
     "person_fallback": False,
     "person_word": "character",
+    # root element queries mark each element with a ``person`` boolean (MGBC 0035): non-generic
+    # person names (``warrior``, ``mermaid``, proper names) are known to be people for fallback
+    # deduplication, person attributes and character tag placement
+    "person_mark": False,
     # each person of the finished graph is asked their pose, expression and action, once, on
     # their own crop (MGBC 0023 item 7): replies for MGBC's Overlay, no vertices
     "person_attrs": False,
