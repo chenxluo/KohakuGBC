@@ -25,8 +25,8 @@ Placement (``place``), per tag of the set:
   ancestor (the composition ``2 boots``, else the wearer, else the image), never split.
 
 A vertex gets ``tags`` (tag -> score) and one ``bagofwords`` caption (the tags, spaces for
-underscores); the graph gets ``tags`` (the image's whole set with categories, and every region's
-scores of it).
+underscores); the graph gets ``tags`` (the image's whole set with categories, every region's
+scores of it, the job's own tags' scores on the image, and each named tag's threshold).
 """
 
 import json
@@ -288,7 +288,9 @@ def place_tags(graph: str, stats: dict, scores: dict, tags, controls: dict) -> t
             on_image = len(found)
     g["tags"] = {
         "image": scores["image"],
+        "given": scores.get("given", {}),
         "categories": scores["categories"],
+        "thresholds": scores["thresholds"],
         "regions": scores["regions"],
         "crops": scores.get("crops", {}),
     }
