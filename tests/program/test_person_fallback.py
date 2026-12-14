@@ -68,6 +68,16 @@ def test_the_words_are_asked_only_at_the_image_and_only_when_on():
     assert DEFAULTS["person_fallback"] is False and DEFAULTS["person_word"] == "character"
 
 
+def test_a_later_round_does_not_ask_again_for_a_person_already_adopted():
+    """The coverage round detects at the image again. By then a person the fallback found is one
+    of the image's children; asked for again, its regions were numbered anew and took the first
+    round's ids (MGBC 0041: eleven real photographs failed on ``character`` twice)."""
+    tree = [["tree", "single", "tree"]]
+    adopted = {**ROOT, "children": [*ROOT["children"], ["character", "entity", "character"]]}
+    assert regions.detect_request(IMAGE, ROOT, tree, None, ON)["texts"] == ["tree", "girl", "character"]
+    assert regions.detect_request(IMAGE, adopted, tree, None, ON)["texts"] == ["tree", "girl"]
+
+
 def test_the_words_stand_for_the_persons_no_name_found():
     cup, girl = ["sake cup", "single", "sake cup"], ["girl", "single", "girl"]
     texts = ["sake cup", "girl", "character"]

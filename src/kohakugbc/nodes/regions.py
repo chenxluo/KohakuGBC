@@ -32,12 +32,16 @@ def root_entities(root: dict, controls: dict, given: list) -> tuple[list, int, i
 @node(outputs=["request"])
 def detect_request(image: dict, parent: dict, entities: list, cap, controls: dict) -> dict:
     """The detector request for the detectable entities (at most ``cap``) in the parent's box;
-    at the image, with ``person_fallback``, the root's words for persons come last (MGBC 0031)."""
+    at the image, with ``person_fallback``, the root's words for persons come last (MGBC 0031) —
+    a word a person was already adopted under is one of the image's children now, and a later
+    round at the image (coverage) does not ask for it again: asked again, its regions would be
+    numbered anew and take the ids of the first round's (MGBC 0041)."""
     texts = [e[2] for e in entities if detectable(e[2])]
     if cap is not None:
         texts = texts[:cap]
     if controls["person_fallback"] and parent["box"] is None:
-        texts += [w for w in parent.get("persons") or [] if w not in texts]
+        adopted = {c[2] for c in parent.get("children") or ()}
+        texts += [w for w in parent.get("persons") or [] if w not in texts and w not in adopted]
     return det.request(image["key"], parent["box"], texts)
 
 

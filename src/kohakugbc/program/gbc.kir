@@ -146,6 +146,7 @@
     detect_new:
         (records)root_of(root)
         (image, root, entities, 1, None, controls)detect(found)
+        (records, found, controls)adopt_persons(records)
     nothing:
 
 ## Relation and composition questions over the entities found, and their answers.

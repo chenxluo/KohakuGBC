@@ -60,7 +60,12 @@ def singular(text: str) -> str:
 
 
 def ref_count(texts: list[str], phrase: str) -> int:
-    """How often the phrase occurs as whole words in the texts (ml-gbc's ``find_ref_poss``)."""
+    """How often the phrase occurs as whole words in the texts (ml-gbc's ``find_ref_poss``). A
+    phrase written in a script that has no word boundaries (CJK, kana, hangul) never matched
+    ``\\b``, so a Chinese or Japanese caption lost every element it named (MGBC 0041); it is
+    counted as a substring."""
+    if re.search(r"[\u2e80-\u9fff\uac00-\ud7af]", phrase):
+        return sum(t.lower().count(phrase.lower()) for t in texts)
     pattern = re.compile(r"\b" + re.escape(phrase) + r"\b", re.IGNORECASE)
     return sum(len(pattern.findall(t)) for t in texts)
 

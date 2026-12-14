@@ -1,4 +1,6 @@
 """The roots: what the tags root takes for the image's elements; the tags a query root is given."""
+import json
+
 
 from kohakugbc.nodes import root
 from kohakugbc.program.controls import complete
@@ -52,3 +54,18 @@ def test_an_entity_caption_describes_the_object_not_the_crop():
     assert "cropped image" not in fixed["system"] and "never the picture" in fixed["system"]
     assert "Look at 'hair'" in fixed["query"] and "Please assess the image" in plain["query"]
     assert fixed["key"] != plain["key"]
+
+
+def test_a_caption_in_a_script_without_word_bounds_grounds_its_elements():
+    """``\\b`` never matched inside Chinese or Japanese text, so a caption in those scripts lost
+    every element it named and the root fell back to persons and coverage (MGBC 0041)."""
+    detail = "画面中有六位年轻人并排坐在户外的混凝土矮墙上。彼女はスマートフォンを見ている."
+    reply = json.dumps({"elements": [
+        {"name": "年轻人", "multiplicity": "multiple", "person": True},
+        {"name": "混凝土矮墙", "multiplicity": "single"},
+        {"name": "スマートフォン", "multiplicity": "single"},
+        {"name": "女性", "multiplicity": "single", "person": True},  # not in the caption
+    ]})
+    out = root.seeded_root({"key": "k"}, {"detail": detail}, None, reply, complete({"root": "text"}))
+    assert [c[0] for c in out["children"]] == ["年轻人", "混凝土矮墙", "スマートフォン"]
+    assert root.grounded("woman", ["A woman."]) == "woman" and root.grounded("oman", ["A woman."]) is None
