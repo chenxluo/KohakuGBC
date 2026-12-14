@@ -38,6 +38,8 @@ CPU_NODES = (
     "relational_request",
     "relational_record",
     "to_gbc",
+    "persons",
+    "person_request",
     "tag_request",
     "place_tags",
 )

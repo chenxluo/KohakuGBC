@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["adult"],
+  "properties": {
+    "adult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "description"],
+      "properties": {
+        "level": {"enum": ["none", "nudity", "sexual_act"]},
+        "description": {"type": "string", "maxLength": 800}
+      }
+    }
+  }
+}

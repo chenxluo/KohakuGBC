@@ -73,6 +73,21 @@ def image_query(image_key: str, hint: list[str], patch, controls: dict) -> dict:
     )
 
 
+def image_level_request(image_key: str, patch, controls: dict) -> dict:
+    """One short call for a picture rooted in existing captions on the adult path: the whole
+    image's ``adult`` field and nothing else. Its caption is the old one's and is not written
+    again; the image query that carries the field on the query root is never made (MGBC 0034)."""
+    spec = prompt_set(controls)
+    return request(
+        trace.vlm_key("image_level", spec, image_key, adult=True),
+        prompt(spec, "adult") + "\n\n" + prompt(spec, "adult_level"),
+        prompt(spec, "query_level"),
+        [[None, patch]],
+        "adult.json",
+        256,
+    )
+
+
 def seed_elements(image_key: str, captions: dict, tags: list[str], patch, controls: dict) -> dict:
     """The objects named by existing captions; with ``patch``, only those visible in it."""
     source = "text" if patch is None else "image"

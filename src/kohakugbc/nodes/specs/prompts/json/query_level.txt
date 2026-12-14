@@ -1,0 +1,1 @@
+Following the instruction, say of the given image, as a JSON object with the key "adult", whether it shows nudity or a sexual act, and what.

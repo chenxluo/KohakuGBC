@@ -72,10 +72,15 @@ def plural(tag: str) -> bool:
 
 
 def given_tags(tags) -> list[str]:
-    """The job's tags as tagger names (spaces to underscores, lower case)."""
+    """The job's tags as tagger names (spaces to underscores, lower case): a list, a flat
+    ``{tag: score}``, or grouped as the roots read them (``{"general": {...}}``)."""
     if not tags:
         return []
-    names = tags.keys() if isinstance(tags, dict) else tags
+    if isinstance(tags, dict):
+        names = (tags.keys() if not any(isinstance(g, dict) for g in tags.values())
+                 else [t for group in tags.values() for t in group or ()])
+    else:
+        names = tags
     return [str(t).strip().lower().replace(" ", "_") for t in names if str(t).strip()]
 
 

@@ -5,9 +5,9 @@
 call it (the KIR reference interpreter, replay).
 """
 
-from kohakugbc.nodes import images, regions, relations, root, rounds, tags
+from kohakugbc.nodes import images, persons, regions, relations, root, rounds, tags
 from kohakugbc.nodes.registry import Models, build
 
-MODULES = (images, regions, relations, root, rounds, tags)
+MODULES = (images, persons, regions, relations, root, rounds, tags)
 
 __all__ = ["MODULES", "Models", "build"]

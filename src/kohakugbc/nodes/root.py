@@ -227,6 +227,25 @@ def seeded_root(image: dict, captions: dict, tags, reply: str, controls: dict) -
             "headcount": headcount_of(tags, controls["tag_threshold"])}
 
 
+@node(outputs=["now"])
+def level_wanted(controls: dict) -> bool:
+    """Whether the whole image's adult level is asked for: the adult path on a root made of
+    existing captions, where no image query carries the field (MGBC 0034)."""
+    return bool(controls.get("adult")) and controls["root"] == "text"
+
+
+@node(outputs=["request"])
+def image_level_request(image: dict, patch, controls: dict) -> dict:
+    return specs.image_level_request(image["key"], patch, controls)
+
+
+@node(outputs=["root"])
+def with_level(root: dict, level: str) -> dict:
+    """The root with the level call's reply beside it: the image query's ``raw`` carries the
+    field on the query root; here MGBC reads the reply from the job's recorded calls."""
+    return {**root, "level": level}
+
+
 @node(outputs=["records"])
 def first_record(root: dict) -> list:
     return [root]

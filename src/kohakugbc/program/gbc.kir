@@ -39,6 +39,18 @@
         (image, captions, tags, None, controls)elements_request(request)
         (request, controls)ask(reply)
         (image, captions, tags, reply, controls)seeded_root(root)
+        # no image query was made here: on the adult path the whole image's level is asked once,
+        # shortly (MGBC 0034)
+        level = ""
+        (controls)level_wanted(level_now)
+        (level_now)branch(`level`, `no_level`)
+        level:
+            @hint lane="cpu"
+            (image, None, controls)picture(patch)
+            (image, patch, controls)image_level_request(request)
+            (request, controls)ask(level)
+        no_level:
+        (root, level)with_level(root)
     by_image_text:
         @hint lane="cpu"
         (image, None, controls)picture(patch)
@@ -195,6 +207,14 @@
     related:
     @hint lane="cpu"
     (image, records, controls)to_gbc(graph, stats)
+    (graph, controls)persons(people)
+    (people)collect(person, `attrs`, said -> saids)
+    attrs:
+        @hint lane="cpu"
+        (image, person, controls)person_request(request)
+        (request, controls)ask(reply)
+        (reply)person_said(said)
+    (stats, saids, controls)count_persons(stats)
     (controls)tag_mode(tagging)
     (tagging)branch(`tag`, `untagged`)
     tag:
