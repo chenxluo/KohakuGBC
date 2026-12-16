@@ -92,6 +92,7 @@ def body(row: dict, pic: str | None, args) -> dict:
     if req["system"] is not None:
         system = req["system"] + getattr(args, "_pad", {}).get(req["system"], "")
         messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": content})
     out = {
         "model": args.model,
         "messages": messages,
