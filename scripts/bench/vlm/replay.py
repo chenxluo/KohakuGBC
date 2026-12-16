@@ -59,16 +59,21 @@ def picture(image: Image.Image, key: dict, size, copy: int) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def pad_system(text: str, block: int, url: str, model: str) -> str:
+def pad_system(text: str, block: int, url: str, model: str, most: int = 0) -> str:
     """``text`` followed by filler up to the next multiple of ``block`` tokens, counted by the
     server's /tokenize: a prefix cache that keeps whole blocks only (hybrid Mamba pages) can then
-    reuse all of a system prompt shared by every request."""
+    reuse all of a system prompt shared by every request. With ``most`` > 0 a prompt that needs
+    more than ``most`` filler is left alone unless it is shorter than one block: filler is
+    computed once and then cached, but it costs the request a page of KV when it pushes the
+    prompt over a page."""
 
     def count(s: str) -> int:
         return httpx.post(url, json={"model": model, "prompt": s}, timeout=60).json()["count"]
 
     n = count(text)
     target = n + (block - n % block or block)
+    if most and target - n > most and n >= block:
+        return text
     lo, hi = target - n, 4 * (target - n) + 64  # " pad" is one token, but leave room if it is not
     while lo < hi:
         mid = (lo + hi) // 2
@@ -219,7 +224,8 @@ def build(args) -> list[tuple[dict, dict]]:
     if args.pad_system:
         for system in {r["request"]["system"] for r in rows} - {None}:
             tokenize = args.url.rsplit("/v1", 1)[0] + "/tokenize"
-            pad[system] = pad_system(system, args.pad_system, tokenize, args.model)
+            padded = pad_system(system, args.pad_system, tokenize, args.model, args.pad_max)
+            pad[system] = padded[len(system):]  # the filler only: body() appends it to the prompt
     args._pad = pad
     images: dict[str, Image.Image] = {}
     out = []
@@ -338,6 +344,13 @@ def main() -> int:
         default=0,
         help="pad each system prompt with filler to a multiple of this many tokens (the server's "
         "prefix-cache block), so all of it is reused (a probe)",
+    )
+    p.add_argument(
+        "--pad-max",
+        type=int,
+        default=0,
+        help="with --pad-system: leave a prompt alone when it needs more than this many filler "
+        "tokens, unless it is shorter than one block (0: pad every prompt)",
     )
     args = p.parse_args()
     if args.dump:
