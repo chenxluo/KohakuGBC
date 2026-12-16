@@ -10,6 +10,9 @@ copy hits another's prefix or multimodal cache (the shared system prompts still 
 Writes ``OUT.jsonl`` (one row per request: latency, ttft, tokens, text) and ``OUT.summary.json``.
 ``--dump FILE`` sends nothing: it writes each request's messages (pictures as data URLs) with its
 recorded reply, one JSON row each, the calibration data of KohakuvLLM's ``tools/calibrate.py``.
+Reads MGBC's benchmark bundles too (their rows carry no ``action`` or ``sampling``, their schemas
+are inline, their pictures are ``images/<name>.webp``, and a whole-picture key has ``box: null``);
+each row also keeps the server's ``cached_tokens``, and the summary their share of the prompt.
 
     python scripts/bench/vlm/replay.py TRACE_DIR IMAGE_ROOT --url http://127.0.0.1:8000/v1 \
         --model qwen3.5-4b --flavour vllm --inflight 64 --repeat 4 --out runs/replay/vllm_c64
@@ -30,14 +33,13 @@ from pathlib import Path
 import httpx
 from PIL import Image
 
-from kohakugbc.nodes.specs import chat
-
 
 def crop_box(key: dict) -> list[float]:
-    if "box" in key:
-        return key["box"]
-    if "boxes" in key:
-        bs = key["boxes"]
+    box = key.get("box")
+    if box is not None:
+        return box
+    bs = [b for b in (key.get("boxes") or []) if b is not None]
+    if bs:
         lo = [min(b[0] for b in bs), min(b[1] for b in bs)]
         return lo + [max(b[2] for b in bs), max(b[3] for b in bs)]
     return [0.0, 0.0, 1.0, 1.0]
@@ -71,13 +73,22 @@ def body(row: dict, pic: str | None, args) -> dict:
         "model": args.model,
         "messages": messages,
         "max_tokens": args.max_tokens or req["max_tokens"],
-        **req["sampling"],
+        # MGBC's recorder leaves sampling out of its rows; its runs asked with 0.1
+        **(req.get("sampling") or {"temperature": 0.1}),
         "stream": True,
         "stream_options": {"include_usage": True},
         "chat_template_kwargs": {"enable_thinking": False},
     }
     if req["schema"] and args.structured != "none":
-        schema = chat.schema(req["schema"])
+        # a named spec is a JSON file: --schemas points at them, or kohakugbc's package has them
+        schema = req["schema"]
+        if not isinstance(schema, dict):
+            if args.schemas:
+                schema = json.loads((Path(args.schemas) / schema).read_text(encoding="utf-8"))
+            else:
+                from kohakugbc.nodes.specs import chat
+
+                schema = chat.schema(schema)
         if args.structured == "kohaku":
             out["vllm_xargs"] = {"kohaku_json_schema": json.dumps(schema)}
         elif args.flavour == "vllm":
@@ -132,6 +143,7 @@ async def send(client: httpx.AsyncClient, url: str, payload: dict) -> dict:
         "finish": finish,
         "text": reply,
         "error": err,
+        "cached_tokens": ((usage or {}).get("prompt_tokens_details") or {}).get("cached_tokens"),
     }
 
 
@@ -144,6 +156,7 @@ def summarize(name: str, inflight: int, results: list[dict], wall: float) -> dic
     ok = [r for r in results if r["error"] is None]
     ptok = sum(r["prompt_tokens"] or 0 for r in ok)
     ctok = sum(r["completion_tokens"] or 0 for r in ok)
+    cached = sum(r.get("cached_tokens") or 0 for r in ok)
     lat = [r["latency"] for r in ok]
     ttft = [r["ttft"] for r in ok if r["ttft"] is not None]
     decode = [
@@ -163,6 +176,7 @@ def summarize(name: str, inflight: int, results: list[dict], wall: float) -> dic
         "gen_tok_s": round(ctok / wall),
         "mean_prompt": round(ptok / max(1, len(ok)), 1),
         "mean_gen": round(ctok / max(1, len(ok)), 1),
+        "cached_tok_pct": round(100 * cached / ptok, 1) if ptok else None,
         "lat_p50": pct(lat, 0.5),
         "lat_p90": pct(lat, 0.9),
         "ttft_p50": pct(ttft, 0.5),
@@ -183,11 +197,25 @@ def build(args) -> list[tuple[dict, dict]]:
         for row in rows:
             key = json.loads(row["key"])
             size = row["request"]["images"]
+            if size and isinstance(size[0], list | tuple):  # MGBC's rows: a picture list
+                size = size[0]
             pic = None
             if size and not args.no_image:
                 name = key["image"]
                 if name not in images:
-                    images[name] = Image.open(root / name).convert("RGB")
+                    path = next(
+                        (
+                            p
+                            for p in (root / name, root / f"{name}{Path(name).suffix}")
+                            if p.exists()
+                        ),
+                        None,
+                    )
+                    if path is None:
+                        raise FileNotFoundError(
+                            f"{name}: not under {root}, bare or with its suffix"
+                        )
+                    images[name] = Image.open(path).convert("RGB")
                 pic = picture(images[name], key, size, copy)
             out.append((row, body(row, pic, args)))
     return out
@@ -206,7 +234,12 @@ def dump(args) -> dict:
 
 
 async def replay(args) -> dict:
-    payloads = [(row["action"], payload) for row, payload in build(args)]
+    payloads = [
+        (row.get("action") or row["request"].get("node") or "vlm", payload)
+        for row, payload in build(args)
+    ]
+    if args.limit:  # a profile wants a short run
+        payloads = payloads[: args.limit]
 
     urls = args.url.split(",")
     load = dict.fromkeys(urls, 0)
@@ -267,6 +300,8 @@ def main() -> int:
     p.add_argument("--keepalive-s", type=float, default=2.0, help="idle connection expiry")
     p.add_argument("--no-image", action="store_true", help="no picture in any request (a probe)")
     p.add_argument("--max-tokens", type=int, default=0, help="every request's (1: prefill only)")
+    p.add_argument("--limit", type=int, default=0, help="only the first N requests (a profile)")
+    p.add_argument("--schemas", default=None, help="directory of named schemas (else kohakugbc's)")
     args = p.parse_args()
     if args.dump:
         print(json.dumps(dump(args)), flush=True)
