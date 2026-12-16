@@ -59,6 +59,29 @@ def picture(image: Image.Image, key: dict, size, copy: int) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def pad_system(text: str, block: int, url: str, model: str) -> str:
+    """``text`` followed by filler up to the next multiple of ``block`` tokens, counted by the
+    server's /tokenize: a prefix cache that keeps whole blocks only (hybrid Mamba pages) can then
+    reuse all of a system prompt shared by every request."""
+
+    def count(s: str) -> int:
+        return httpx.post(url, json={"model": model, "prompt": s}, timeout=60).json()["count"]
+
+    n = count(text)
+    target = n + (block - n % block or block)
+    lo, hi = target - n, 4 * (target - n) + 64  # " pad" is one token, but leave room if it is not
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if count(text + " pad" * mid) < target:
+            lo = mid + 1
+        else:
+            hi = mid
+    padded = text + " pad" * lo
+    if count(padded) != target:
+        raise RuntimeError(f"cannot pad {n} tokens to {target}: got {count(padded)}")
+    return padded
+
+
 def body(row: dict, pic: str | None, args) -> dict:
     req = row["request"]
     content = []
@@ -67,8 +90,8 @@ def body(row: dict, pic: str | None, args) -> dict:
     content.append({"type": "text", "text": req["query"]})
     messages = []
     if req["system"] is not None:
-        messages.append({"role": "system", "content": req["system"]})
-    messages.append({"role": "user", "content": content})
+        system = req["system"] + getattr(args, "_pad", {}).get(req["system"], "")
+        messages.append({"role": "system", "content": system})
     out = {
         "model": args.model,
         "messages": messages,
@@ -191,6 +214,12 @@ def build(args) -> list[tuple[dict, dict]]:
     root = Path(args.images)
     with open(Path(args.trace) / "vlm.jsonl", encoding="utf-8") as f:
         rows = [json.loads(line) for line in f]
+    pad = {}
+    if args.pad_system:
+        for system in {r["request"]["system"] for r in rows} - {None}:
+            tokenize = args.url.rsplit("/v1", 1)[0] + "/tokenize"
+            pad[system] = pad_system(system, args.pad_system, tokenize, args.model)
+    args._pad = pad
     images: dict[str, Image.Image] = {}
     out = []
     for copy in range(args.repeat):
@@ -302,6 +331,13 @@ def main() -> int:
     p.add_argument("--max-tokens", type=int, default=0, help="every request's (1: prefill only)")
     p.add_argument("--limit", type=int, default=0, help="only the first N requests (a profile)")
     p.add_argument("--schemas", default=None, help="directory of named schemas (else kohakugbc's)")
+    p.add_argument(
+        "--pad-system",
+        type=int,
+        default=0,
+        help="pad each system prompt with filler to a multiple of this many tokens (the server's "
+        "prefix-cache block), so all of it is reused (a probe)",
+    )
     args = p.parse_args()
     if args.dump:
         print(json.dumps(dump(args)), flush=True)
