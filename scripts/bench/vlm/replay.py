@@ -13,6 +13,8 @@ recorded reply, one JSON row each, the calibration data of KohakuvLLM's ``tools/
 Reads MGBC's benchmark bundles too (their rows carry no ``action`` or ``sampling``, their schemas
 are inline, their pictures are ``images/<name>.webp``, and a whole-picture key has ``box: null``);
 each row also keeps the server's ``cached_tokens``, and the summary their share of the prompt.
+``--temperature`` overrides every request's sampling (at 0 the replies of two servers, or of
+one server twice, compare row by row: the rows come in the trace's order).
 
     python scripts/bench/vlm/replay.py TRACE_DIR IMAGE_ROOT --url http://127.0.0.1:8000/v1 \
         --model qwen3.5-4b --flavour vllm --inflight 64 --repeat 4 --out runs/replay/vllm_c64
@@ -104,6 +106,7 @@ def body(row: dict, pic: str | None, args) -> dict:
         "max_tokens": args.max_tokens or req["max_tokens"],
         # MGBC's recorder leaves sampling out of its rows; its runs asked with 0.1
         **(req.get("sampling") or {"temperature": 0.1}),
+        **({"temperature": args.temperature} if args.temperature is not None else {}),
         "stream": True,
         "stream_options": {"include_usage": True},
         "chat_template_kwargs": {"enable_thinking": False},
@@ -336,6 +339,12 @@ def main() -> int:
     p.add_argument("--keepalive-s", type=float, default=2.0, help="idle connection expiry")
     p.add_argument("--no-image", action="store_true", help="no picture in any request (a probe)")
     p.add_argument("--max-tokens", type=int, default=0, help="every request's (1: prefill only)")
+    p.add_argument(
+        "--temperature",
+        type=float,
+        default=None,
+        help="every request's, its recorded sampling aside (0: to compare replies row by row)",
+    )
     p.add_argument("--limit", type=int, default=0, help="only the first N requests (a profile)")
     p.add_argument("--schemas", default=None, help="directory of named schemas (else kohakugbc's)")
     p.add_argument(
