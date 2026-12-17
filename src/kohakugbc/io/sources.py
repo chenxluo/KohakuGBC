@@ -108,7 +108,7 @@ class TraceJobs(_Source):
             seeded = controls["root"] != "query"
             yield key, {
                 "image": {"path": str(self.trace.image_path(job)), "key": key},
-                "captions": job["inputs"].get("captions") if seeded else None,
+                "captions": job["inputs"].get("captions") if seeded or controls.get("caption_hint") else None,
                 "tags": job["inputs"].get("tags"),
                 "controls": controls,
             }

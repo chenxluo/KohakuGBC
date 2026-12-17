@@ -59,6 +59,13 @@ ENGLISH_RULE = (
 )
 
 
+REFERENCE_RULE = (
+    "An earlier description of this picture is given below. It may be in another language and may be "
+    "wrong or incomplete: describe what you see, write in English, and take from it only what the "
+    "picture shows.\nReference description:\n{description}"
+)
+
+
 def _with_english(name) -> dict:
     """A root element schema with a required ``name_en`` string on each element (MGBC 0041);
     ``name`` is a schema's name or a schema already extended."""
@@ -91,12 +98,15 @@ def prompt_set(controls: dict) -> str:
 # ---- root --------------------------------------------------------------------------------------
 
 
-def image_query(image_key: str, hint: list[str], patch, controls: dict) -> dict:
+def image_query(image_key: str, hint: list[str], patch, controls: dict, reference: str | None = None) -> dict:
     """GBC's image query; with ``hint`` (``tag_hint``), the picture's tags close the prompt, as
-    they do a seeded root's element query. With ``adult`` (MGBC 0024), the adult paragraph and the
-    required ``adult`` field: an explicit picture's caption must not leave that content out."""
+    they do a seeded root's element query; with ``reference`` (``caption_hint``), its existing
+    captions close it as the query's reference (MGBC 0048). With ``adult`` (MGBC 0024), the adult
+    paragraph and the required ``adult`` field: an explicit picture's caption must not leave that
+    content out."""
     spec = prompt_set(controls)
     tag_line = f"\nTags: {', '.join(t.replace('_', ' ') for t in hint)}\n" if hint else ""
+    ref_line = f"\n{REFERENCE_RULE.format(description=reference.strip())}\n" if reference else ""
     adult = bool(controls.get("adult"))
     pmark = bool(controls.get("person_mark"))
     system = prompt(spec, "system_image")
@@ -107,10 +117,11 @@ def image_query(image_key: str, hint: list[str], patch, controls: dict) -> dict:
     base_schema = "image_adult.json" if adult else "image.json"
     return request(
         trace.vlm_key("image_query", spec, image_key, **({"tag_hint": True} if hint else {}),
+                      **({"caption_hint": True} if reference else {}),
                       **({"adult": True} if adult else {}),
                       **({"person_mark": True} if pmark else {})),
         system,
-        prompt(spec, "query_image") + tag_line,
+        prompt(spec, "query_image") + tag_line + ref_line,
         [[None, patch]],
         _with_person(base_schema) if pmark else base_schema,
         MAX_TOKENS["image_query"],

@@ -22,10 +22,22 @@ def test_the_query_root_is_given_the_tags_as_a_reference():
     a seeded root's; off, the prompt and its key are GBC's own."""
     tags = {"general": {"1girl": 1.0, "cat ears": 1.0}}
     controls = complete({"root": "query", "tag_hint": True})
-    hinted = root.image_query_request({"key": "k"}, None, tags, controls)
-    plain = root.image_query_request({"key": "k"}, None, tags, {**controls, "tag_hint": False})
+    hinted = root.image_query_request({"key": "k"}, None, tags, None, controls)
+    plain = root.image_query_request({"key": "k"}, None, tags, None, {**controls, "tag_hint": False})
     assert hinted["query"].endswith("\nTags: 1girl, cat ears\n")
     assert "Tags" not in plain["query"] and hinted["key"] != plain["key"]
+
+
+def test_the_query_root_is_given_the_captions_as_a_reference():
+    """``caption_hint`` on with the query root: the picture's existing captions close the image query
+    as its reference and the request key says so; off, nothing of them is in the prompt (MGBC 0048)."""
+    captions = {"detail": "Foreground subject: 一位穿红裙的年轻女性"}
+    controls = complete({"root": "query", "caption_hint": True})
+    hinted = root.image_query_request({"key": "k"}, None, None, captions, controls)
+    plain = root.image_query_request({"key": "k"}, None, None, captions, {**controls, "caption_hint": False})
+    assert hinted["query"].endswith(captions["detail"] + "\n") and hinted["key"] != plain["key"]
+    assert "红裙" not in plain["query"]
+
 
 def test_the_adult_control_adds_the_paragraph_and_the_field():
     """``adult``: the paragraph closes the system prompt, the image query's schema requires the

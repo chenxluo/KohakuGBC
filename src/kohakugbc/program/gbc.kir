@@ -32,7 +32,7 @@
     by_query:
         @hint lane="cpu"
         (image, None, controls)picture(patch)
-        (image, patch, tags, controls)image_query_request(request)
+        (image, patch, tags, captions, controls)image_query_request(request)
         (request, controls)ask(answer)
         (image, answer, tags, controls)image_root(root)
     by_text:
