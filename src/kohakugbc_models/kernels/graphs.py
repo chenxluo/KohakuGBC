@@ -36,20 +36,22 @@ class Graphs:
         self.pool = torch.cuda.graph_pool_handle() if pool is None else pool
 
     def capture(self, inputs: tuple) -> tuple:
-        static = tuple(t.clone() for t in inputs)
-        with QUIET, tuning.metric("graph"):
-            # The device's capture stream: torch's default one is one per process, on one card
-            side = capture_stream()
-            side.wait_stream(torch.cuda.current_stream())
-            with torch.cuda.stream(side):
-                self.fn(*static)
-            torch.cuda.current_stream().wait_stream(side)
-            graph = torch.cuda.CUDAGraph()
-            # thread_local: other models' threads keep launching on their own streams
-            with torch.cuda.graph(
-                graph, pool=self.pool, stream=side, capture_error_mode="thread_local"
-            ):
-                outputs = self.fn(*static)
+        device = inputs[0].device
+        with torch.cuda.device(device):
+            static = tuple(t.clone() for t in inputs)
+            with QUIET, tuning.metric("graph"):
+                # Never borrow the process's current device: models may live on any card.
+                side = capture_stream(device)
+                side.wait_stream(torch.cuda.current_stream())
+                with torch.cuda.stream(side):
+                    self.fn(*static)
+                torch.cuda.current_stream().wait_stream(side)
+                graph = torch.cuda.CUDAGraph()
+                # thread_local: other models' threads keep launching on their own streams
+                with torch.cuda.graph(
+                    graph, pool=self.pool, stream=side, capture_error_mode="thread_local"
+                ):
+                    outputs = self.fn(*static)
         return graph, static, outputs
 
     def warm(self, key, *inputs) -> None:
