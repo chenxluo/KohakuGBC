@@ -53,6 +53,33 @@ def test_the_adult_control_adds_the_paragraph_and_the_field():
     assert plain["schema"] == "image.json" and req["key"] != plain["key"]
 
 
+def test_the_photo_axes_control_adds_the_block_to_the_image_query():
+    """``photo_axes``: the paragraph closes the system prompt, the image query's schema requires a
+    ``photography`` object whose every value the paragraph spells, the request key says so, and
+    the reply has room for the block (MGBC 0053: a real picture's photography is read from the
+    root's reply, no call of its own)."""
+    from kohakugbc.nodes.specs import chat as specs
+    controls = complete({"root": "query", "photo_axes": True})
+    req = specs.image_query("k", [], None, controls)
+    photo = req["schema"]["properties"]["photography"]
+    assert "photography" in req["schema"]["required"] and photo == specs.schema("photo_axes.json")
+    assert req["system"].endswith(specs.prompt("json", "photo_axes"))
+    assert json.loads(req["key"])["photo_axes"] is True
+    assert req["max_tokens"] == specs.PHOTO_MAX_TOKENS
+    for name, field in photo["properties"].items():
+        for value in field.get("enum") or field.get("items", {}).get("enum") or []:
+            assert f'"{value}"' in req["system"], (name, value)
+    plain = specs.image_query("k", [], None, complete({"root": "query"}))
+    assert plain["schema"] == "image.json" and "photography" not in plain["system"]
+    assert plain["key"] != req["key"]
+    marks = complete({"root": "query", "photo_axes": True, "person_mark": True, "adult": True})
+    both = specs.image_query("k", [], None, marks)
+    assert "photography" in both["schema"]["required"] and "adult" in both["schema"]["required"]
+    assert both["schema"]["properties"]["elements"]["items"]["required"].count("person") == 1
+    # the base file is left as it is
+    assert specs.schema("image_adult.json")["properties"].get("photography") is None
+
+
 def test_an_entity_caption_describes_the_object_not_the_crop():
     """``no_frame``: the region prompt no longer calls the crop a cropped image, and says the
     framing words are not features of the object (they were in 52% of the part captions). The

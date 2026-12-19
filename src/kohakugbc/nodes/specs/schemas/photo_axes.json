@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["content_kind", "depth_of_field", "framing", "camera_angle", "lens_perspective",
+               "lighting_quality", "lighting_direction", "color_tone", "capture_medium",
+               "optical_effects", "unusual_technique"],
+  "properties": {
+    "content_kind": {"type": "string", "enum": ["photograph", "render_3d", "illustration_2d", "mixed"]},
+    "depth_of_field": {"type": "string", "enum": ["deep_focus", "depth_of_field", "bokeh", "blurry"]},
+    "framing": {"type": "string", "enum": ["close-up", "upper_body", "cowboy_shot", "full_body", "wide_shot"]},
+    "camera_angle": {"type": "string", "enum": ["eye_level", "from_above", "from_below", "dutch_angle"]},
+    "lens_perspective": {"type": "string", "enum": ["wide_angle", "standard", "telephoto", "macro"]},
+    "lighting_quality": {"type": "string", "enum": ["soft_diffused", "natural_balanced", "high_contrast", "low_key", "high_key"]},
+    "lighting_direction": {"type": "string", "enum": ["front_lit", "side_lit", "backlighting", "top_lit", "ambient_even"]},
+    "color_tone": {"type": "string", "enum": ["neutral", "warm", "cool", "muted", "vibrant", "neon", "monochrome"]},
+    "capture_medium": {"type": "string", "enum": ["clean_digital", "polished_commercial", "analog_film", "candid_snapshot", "vintage_lofi"]},
+    "optical_effects": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["motion_blur", "lens_flare", "vignette", "direct_flash", "atmospheric_haze", "glass_reflection", "film_grain"]},
+      "maxItems": 3
+    },
+    "unusual_technique": {"type": "string"}
+  }
+}

@@ -1,0 +1,12 @@
+Photographic attributes: the reply also has the key "photography", an object telling how the picture was made and its camera, optics, light, colour and medium. Judge only those: the captions describe the subjects, actions and composition, and these fields never do. Choose exactly one value for each single field:
+- content_kind: how the picture was made: "photograph" (a camera picture: photo, phone snapshot, video still, photo of a physical object or artwork) | "render_3d" (a 3D or CG render) | "illustration_2d" (drawing, painting, anime/manga, digital illustration) | "mixed" (a photo with heavy compositing, or unclear). Judge the picture itself, not any source label.
+- depth_of_field, where the picture is sharp: "deep_focus" (everything sharp) | "depth_of_field" (subject sharp, background clearly soft) | "bokeh" (very shallow: creamy or disc-shaped blur) | "blurry" (the whole picture soft or out of focus).
+- framing, how much of the nearest subject the picture shows: "close-up" | "upper_body" | "cowboy_shot" (thighs up) | "full_body" | "wide_shot" (the subject small in the scene).
+- camera_angle: "eye_level" | "from_above" | "from_below" | "dutch_angle" (tilted).
+- lens_perspective: "wide_angle" (stretched edges, deep perspective) | "standard" | "telephoto" (compressed perspective) | "macro" (extreme close-up). Default to "standard" unless clear.
+- lighting_quality: "soft_diffused" (no hard shadows) | "natural_balanced" | "high_contrast" (hard direct light, sharp shadows) | "low_key" (mostly dark) | "high_key" (mostly bright).
+- lighting_direction, where the main light comes from: "front_lit" | "side_lit" | "backlighting" (rim light, silhouette) | "top_lit" | "ambient_even" (no clear direction).
+- color_tone, the dominant impression: "neutral" | "warm" | "cool" | "muted" | "vibrant" | "neon" | "monochrome".
+- capture_medium: "clean_digital" | "polished_commercial" (studio, retouched) | "analog_film" | "candid_snapshot" (phone, casual) | "vintage_lofi".
+- optical_effects, 0 to 3 of: "motion_blur" | "lens_flare" | "vignette" | "direct_flash" | "atmospheric_haze" | "glass_reflection" | "film_grain". Empty unless unmistakable.
+- unusual_technique: "" for almost every picture. Else 1-2 short noun phrases (8 words at most) naming a distinctive camera or optical technique no field above expresses (fisheye, long exposure light trails, double exposure, tilt-shift); never a value from above, never scene content.
