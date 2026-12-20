@@ -169,6 +169,8 @@ def native_sam3(name: str, settings: dict, shared: dict, common: dict) -> Slot:
     first = placement.flat(placements)[0]
     dtype = placement.dtype(settings.get("dtype", "auto"), placements[0])
     box_source = settings.get("box_source", "pred")
+    emit_masks = bool(settings.get("emit_masks", False))  # MGBC 0055: grid masks for the palette, pred boxes unchanged
+    plan_source = "mask_full" if emit_masks and box_source == "pred" else box_source
     fp8 = fp8_recipe(first, settings.get("fp8"))
     text_device = settings.get("text_device")
     vision_graph = bool(settings.get("vision_graph", False))
@@ -177,7 +179,7 @@ def native_sam3(name: str, settings: dict, shared: dict, common: dict) -> Slot:
     # A batch holds one crop per request: a vision pass never runs more than max_batch crops
     crops = min(int(settings.get("max_crops", 4)), max_batch)
     pairs = int(settings.get("max_pairs", 16))
-    plan_name = memory.plan_name(dtype, fp8, text_device, box_source, vision_graph)
+    plan_name = memory.plan_name(dtype, fp8, text_device, plan_source, vision_graph)
     plan = memory.load(first, plan_name)
     if plan is None and settings.get("budget_gb") is not None:
         raise ValueError(
@@ -193,6 +195,7 @@ def native_sam3(name: str, settings: dict, shared: dict, common: dict) -> Slot:
         name,
         max_batch=max_batch,
         box_source=box_source,
+        emit_masks=emit_masks,
         mask_threshold=float(settings.get("mask_threshold", 0.5)),
         max_pairs=pairs,
         max_crops=crops,

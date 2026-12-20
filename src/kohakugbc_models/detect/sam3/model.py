@@ -29,7 +29,7 @@ from safetensors import safe_open
 from torch import nn
 from transformers import AutoConfig, CLIPTextModelWithProjection, Sam3Config, Sam3Processor
 
-from kohakugbc_models.detect.boxes import mask_boxes
+from kohakugbc_models.detect.boxes import mask_boxes, masks_png
 from kohakugbc_models.detect.sam3.fusion import Decoder, Encoder, Scoring
 from kohakugbc_models.detect.sam3.masks import MaskDecoder
 from kohakugbc_models.detect.sam3.ops import EAGER, Ops
@@ -159,6 +159,7 @@ class Sam3Detector:
         self,
         model: str = "facebook/sam3",
         box_source: str = "pred",
+        emit_masks: bool = False,
         max_pairs: int = 16,
         max_crops: int = 4,
         text_cache: int = 4096,
@@ -196,6 +197,7 @@ class Sam3Detector:
         self.fp4_scales, self.fp4_record = fp4_scales, fp4_record
         self.capture, self.max_texts = capture, max_texts
         self.model_name, self.box_source = model, box_source
+        self.emit_masks = emit_masks  # pred boxes stay; the mask decoder also runs, its grid masks emitted (MGBC 0055)
         self.max_pairs, self.max_crops, self.text_cache = max_pairs, max_crops, text_cache
         self.fusion_compile, self.kernels, self.fusion_graph = fusion_compile, kernels, fusion_graph
         self.model = self.processor = self.positions = self.fuse = self.vision = None
@@ -327,7 +329,7 @@ class Sam3Detector:
 
     @property
     def levels(self) -> tuple:
-        return (2,) if self.box_source == "pred" else (0, 1, 2)
+        return (2,) if self.box_source == "pred" and not self.emit_masks else (0, 1, 2)
 
     def preprocess(self, patches: list) -> torch.Tensor:
         """The crops as the vision encoder's pixels ``[N, 3, S, S]`` (fp32, on the host)."""
@@ -421,14 +423,14 @@ class Sam3Detector:
             valid = torch.stack([self.texts[t][1] for _, t in padded])
             fused, queries, boxes, presence, logits = self.fuse(vision, pos, text, valid)
             extra = {}
-            if self.box_source != "pred":
+            if self.box_source != "pred" or self.emit_masks:
                 levels = [torch.stack([crops[i][lvl] for i, _ in padded]) for lvl in (0, 1, 2)]
                 args = (queries, levels, fused, text, valid[:, None, None, :])
                 if self.box_source == "mask":
                     grid, empty = m.mask_decoder.boxes(*args, mask_threshold)
                     size = levels[0].shape[-2:]
                     extra = {"mask_box": grid, "mask_empty": empty, "mask_grid": [size] * len(grid)}
-                else:
+                else:  # mask_full, or pred with emit_masks: the palette reads the logits, not the boxes
                     extra = {"masks": m.mask_decoder(*args)}
             for j in range(len(part)):
                 row = {"logits": logits[j], "presence": presence[j], "boxes": boxes[j]}
@@ -446,8 +448,11 @@ class Sam3Detector:
         """The detect engine's call: payloads ``{"patch", "request": {"texts"}}`` to raw
         detections ``{"boxes", "scores", "labels"}`` per crop (crop pixels; label = the text's
         index), the instances whose score (query x presence, after the sigmoids) passes
-        ``threshold``. ``pixels``: the payloads' ``preprocess``, when already made."""
-        raws = [{"boxes": [], "scores": [], "labels": []} for _ in payloads]
+        ``threshold``. ``pixels``: the payloads' ``preprocess``, when already made. With
+        ``emit_masks`` each crop also has ``masks``: the kept instances' grid masks as base64
+        PNGs, index-aligned with ``boxes`` (the pred boxes stay pred; MGBC 0055)."""
+        raws = [{"boxes": [], "scores": [], "labels": [], **({"masks": []} if self.emit_masks else {})}
+                for _ in payloads]
         pairs = [(i, t) for i, p in enumerate(payloads) for t in p["request"]["texts"]]
         if not pairs:
             return raws
@@ -477,6 +482,9 @@ class Sam3Detector:
                     row["masks"][keep[j]], (height, width), mask_threshold, True, chunk
                 )
                 boxes[j][keep[j]] = torch.where(empty[:, None], boxes[j][keep[j]], found)
+        if self.emit_masks:
+            for j, (i, _) in enumerate(pairs):
+                raws[i]["masks"].extend(masks_png(rows[j]["masks"][keep[j]], mask_threshold))
         scores, boxes, keep = scores.cpu(), boxes.cpu(), keep.cpu()
         for j, ((i, _), label) in enumerate(zip(pairs, labels)):
             height, width = payloads[i]["patch"].shape[:2]

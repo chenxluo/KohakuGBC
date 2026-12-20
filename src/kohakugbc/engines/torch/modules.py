@@ -353,6 +353,7 @@ class NativeSam3Detector:
         max_batch: int = 4,
         name: str = "sam3",
         box_source: str = "pred",
+        emit_masks: bool = False,
         mask_threshold: float = 0.5,
         max_pairs: int = 16,
         max_crops: int = 4,
@@ -376,6 +377,7 @@ class NativeSam3Detector:
         self.detector = OwnSam3(
             model_name,
             box_source=box_source,
+            emit_masks=emit_masks,
             max_pairs=max_pairs,
             max_crops=max_crops,
             text_cache=text_cache,

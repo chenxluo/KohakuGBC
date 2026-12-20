@@ -1,8 +1,25 @@
 """Boxes of binarized instance masks (SAM 3's mask box sources)."""
 
+import base64
+import io
+
 import torch
+from PIL import Image
 
 BOX_SOURCES = ("pred", "mask", "mask_full")
+
+
+def masks_png(logits: torch.Tensor, threshold: float) -> list[str]:
+    """Each mask logit ``[h, w]`` binarized at ``threshold`` after the sigmoid, encoded as a
+    grayscale PNG (base64), on the mask grid — not upsampled: MGBC's palette pass (0055) reads
+    entity colors through them and a grid mask is a few hundred bytes, not a picture."""
+    out = []
+    for logit in logits:
+        m = (logit.float().sigmoid() > threshold).to(torch.uint8).cpu().numpy() * 255
+        buf = io.BytesIO()
+        Image.fromarray(m).save(buf, "PNG")
+        out.append(base64.b64encode(buf.getvalue()).decode("ascii"))
+    return out
 
 
 def mask_boxes(logits: torch.Tensor, size, threshold: float, full: bool, chunk: int) -> tuple:

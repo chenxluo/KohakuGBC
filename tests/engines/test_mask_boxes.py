@@ -48,3 +48,32 @@ def test_full_boxes_match_the_grid_boxes_at_an_integer_scale(chunk):
 def test_no_masks():
     boxes, empty = mask_boxes(torch.zeros(0, 8, 8), (10, 10), threshold=0.5, full=True, chunk=4)
     assert boxes.shape == (0, 4) and empty.shape == (0,)
+
+
+def test_masks_png_roundtrip_on_the_grid():
+    """0055: the emitted masks are the binarized grid, one base64 PNG per kept instance."""
+    import base64
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from kohakugbc_models.detect.boxes import masks_png
+    pngs = masks_png(logits(8, [(1, 2, 5, 7), None]), 0.5)
+    assert len(pngs) == 2
+    a = np.asarray(Image.open(io.BytesIO(base64.b64decode(pngs[0])))) > 127
+    assert a.shape == (8, 8) and a[2:7, 1:5].all() and not a[0, 0] and not a[7, 7]
+    empty = np.asarray(Image.open(io.BytesIO(base64.b64decode(pngs[1])))) > 127
+    assert not empty.any()
+
+
+def test_emit_masks_keeps_the_pred_boxes_and_adds_the_fine_levels():
+    """0055: emit_masks runs the mask decoder beside the pred boxes (levels 0-2), it never turns
+    the box source into a mask one."""
+    from kohakugbc_models.detect.sam3.model import Sam3Detector
+    plain = Sam3Detector("facebook/sam3")
+    assert plain.levels == (2,) and not plain.emit_masks
+    emitting = Sam3Detector("facebook/sam3", emit_masks=True)
+    assert emitting.levels == (0, 1, 2) and emitting.box_source == "pred" and emitting.emit_masks
+    masked = Sam3Detector("facebook/sam3", box_source="mask")
+    assert masked.levels == (0, 1, 2) and not masked.emit_masks
