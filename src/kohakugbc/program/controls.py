@@ -46,10 +46,10 @@ DEFAULTS = {
     # the image query also takes the picture's existing captions for its reference (MGBC 0048): a
     # real picture's root is the reply, and the old description only grounds it
     "caption_hint": False,
-    # the image query also answers the picture's making and photographic attributes as a
-    # ``photography`` object (MGBC 0053): a real picture's photography Overlay reads them from the
-    # root's reply, so the pass makes no call of its own
-    "photo_axes": False,
+    # the image query also answers the picture's making as a ``content_kind`` field (MGBC 0054):
+    # a real picture's photography pass asks the photographic attributes in a call of its own
+    # only of a camera picture, so a mixed source's renders and drawings cost no such call
+    "content_kind": False,
     # the adult path: the paragraph and the required field of an explicit picture (MGBC 0024)
     "adult": False,
     # the region captions describe the object, never the crop or the framing (MGBC 0025)

@@ -20,9 +20,6 @@ from kohakugbc.nodes.text import singular
 HERE = Path(__file__).parent
 TEMPERATURE = 0.1
 MAX_TOKENS = {"image_query": 1024, "entity": 512, "relation": 1024, "composition": 1024}
-# the image query under ``photo_axes``: its reply carries the photographic block too (about 130
-# tokens; 667 was the most a root replied on 557 probe pictures)
-PHOTO_MAX_TOKENS = 1280
 
 
 @cache
@@ -101,14 +98,14 @@ def prompt_set(controls: dict) -> str:
 # ---- root --------------------------------------------------------------------------------------
 
 
-def _with_photo(name) -> dict:
-    """A root schema with a required ``photography`` object (MGBC 0053): what the picture was made
-    as and its camera, optics, light, colour and medium, beside the captions; ``name`` as in
-    ``_with_english``."""
+def _with_content_kind(name) -> dict:
+    """A root schema with a required ``content_kind`` field (MGBC 0054): what the picture was made
+    as, beside the captions; ``name`` as in ``_with_english``. The photographic attributes are a
+    separate whole-picture call of MGBC's photography pass, made only for a camera picture."""
     s = copy.deepcopy(name if isinstance(name, dict) else schema(name))
-    s["properties"]["photography"] = schema("photo_axes.json")
-    if "photography" not in s["required"]:
-        s["required"].append("photography")
+    s["properties"]["content_kind"] = schema("photo_axes.json")["properties"]["content_kind"]
+    if "content_kind" not in s["required"]:
+        s["required"].append("content_kind")
     return s
 
 
@@ -117,39 +114,38 @@ def image_query(image_key: str, hint: list[str], patch, controls: dict, referenc
     they do a seeded root's element query; with ``reference`` (``caption_hint``), its existing
     captions close it as the query's reference (MGBC 0048). With ``adult`` (MGBC 0024), the adult
     paragraph and the required ``adult`` field: an explicit picture's caption must not leave that
-    content out. With ``photo_axes`` (MGBC 0053), the paragraph on the picture's making and
-    photographic attributes and a required ``photography`` object beside the captions: one call
-    for the captions and for them, where a picture of a mixed source would otherwise spend a
-    call of its own to be told it is a render."""
+    content out. With ``content_kind`` (MGBC 0054), one line on the picture's making and a
+    required ``content_kind`` field beside the captions: a mixed source's render is told apart
+    here, and only a camera picture pays for the photography pass's own whole-image call."""
     spec = prompt_set(controls)
     tag_line = f"\nTags: {', '.join(t.replace('_', ' ') for t in hint)}\n" if hint else ""
     ref_line = f"\n{REFERENCE_RULE.format(description=reference.strip())}\n" if reference else ""
     adult = bool(controls.get("adult"))
     pmark = bool(controls.get("person_mark"))
-    photo = bool(controls.get("photo_axes"))
+    kind = bool(controls.get("content_kind"))
     system = prompt(spec, "system_image")
     if pmark:
         system += "\n\n" + PERSON_RULE
     if adult:
         system += "\n\n" + prompt(spec, "adult") + "\n\n" + prompt(spec, "adult_image")
-    if photo:  # of no prompt set in particular: the paragraph never goes to an entity
-        system += "\n\n" + prompt("json", "photo_axes")
+    if kind:  # of no prompt set in particular: the line never goes to an entity
+        system += "\n\n" + prompt("json", "content_kind")
     base_schema = "image_adult.json" if adult else "image.json"
     if pmark:
         base_schema = _with_person(base_schema)
-    if photo:
-        base_schema = _with_photo(base_schema)
+    if kind:
+        base_schema = _with_content_kind(base_schema)
     return request(
         trace.vlm_key("image_query", spec, image_key, **({"tag_hint": True} if hint else {}),
                       **({"caption_hint": True} if reference else {}),
                       **({"adult": True} if adult else {}),
                       **({"person_mark": True} if pmark else {}),
-                      **({"photo_axes": True} if photo else {})),
+                      **({"content_kind": True} if kind else {})),
         system,
         prompt(spec, "query_image") + tag_line + ref_line,
         [[None, patch]],
         base_schema,
-        PHOTO_MAX_TOKENS if photo else MAX_TOKENS["image_query"],
+        MAX_TOKENS["image_query"],
     )
 
 
