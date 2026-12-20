@@ -228,7 +228,11 @@ def place(graph: dict, answer: dict, given: list[str], controls: dict) -> dict:
                 for v in set.intersection(*(ancestors[v] for v in keep))
                 if labels[v] in TAGGED_LABELS
             } or {root}
-            keep = [max(common, key=lambda v: (depth.get(v, 0), labels[v] == "composition"))]
+            # ties go to the vertex first in the graph: a set's iteration order is the hash seed's,
+            # and the same picture placed a tag on either of two vertices from run to run (MGBC's
+            # reference check, fixed-0001)
+            order = {v["vertex_id"]: i for i, v in enumerate(vertices)}
+            keep = [max(common, key=lambda v: (depth.get(v, 0), labels[v] == "composition", -order.get(v, 0)))]
         for v in keep:
             out[v][tag] = answer["regions"].get(v, {}).get(tag, score)
     return out
