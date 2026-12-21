@@ -184,7 +184,10 @@ def _tagset(answer: dict, given: list[str], controls: dict) -> dict:
     if source in ("tagger", "both"):
         tagset.update(answer["image"])
     if source in ("given", "both"):
-        tagset.update({t: answer["given"].get(t) for t in given})
+        # a given tag the tagger did not score is the source's own word for the picture: 1.0. A
+        # null is no score a GBC graph can hold (kohakugbc_data's typed graph and its prompt
+        # exporter both refuse it: 121 of fixed-0001's 701 graphs, MGBC's compile smoke)
+        tagset.update({t: answer["given"].get(t, 1.0) for t in given})
     return tagset
 
 
@@ -280,7 +283,7 @@ def place_tags(graph: str, stats: dict, scores: dict, tags, controls: dict) -> t
             placed[g["vertices"][0]["vertex_id"]].update(scores["image"])
         if source in ("given", "both"):
             for t in given_tags(tags):
-                placed[g["vertices"][0]["vertex_id"]][t] = scores["given"].get(t)
+                placed[g["vertices"][0]["vertex_id"]][t] = scores["given"].get(t, 1.0)
     else:
         placed = place(g, scores, given_tags(tags), controls)
     on_image = 0

@@ -1,4 +1,6 @@
-"""Tag placement is decided by the graph, never by a set's iteration order."""
+"""Tag placement is decided by the graph, never by a set's iteration order; a given tag always has a score."""
+
+import json
 
 import pytest
 
@@ -51,3 +53,13 @@ def test_two_parents_tying_for_a_plural_tag_the_earlier_one_gets_it():
         v["in_edges"] = [{"source": "a", "relation": "holds"}, {"source": "b", "relation": "holds"}]
     placed = tags.place(graph, _answer(), [], CONTROLS)
     assert placed == {"": {}, "a": {"socks": 0.9}, "b": {}, "c": {}, "d": {}}
+
+
+def test_a_given_tag_the_tagger_did_not_score_is_1_on_the_image_and_never_null():
+    # the source's own tag the tagger has no word for: kept, at the source's word, in either placement
+    given, answer, controls = ["platform_footwear"], {**_answer(), "thresholds": {}, "regions": {}}, {**CONTROLS, "tag_source": "given"}
+    assert tags.place(_graph(), answer, given, controls)[""] == {"platform_footwear": 1.0}
+    assert tags.place_top(_graph(), answer, given, controls)[""] == {"platform_footwear": 1.0}
+    graph, stats = tags.place_tags(json.dumps(_graph()), {}, {**answer, "image": {}, "categories": {}},
+                                   {"general": {"platform footwear": 1.0}}, {**controls, "tagging": "image"})
+    assert json.loads(graph)["vertices"][0]["tags"] == {"platform_footwear": 1.0} and stats["tags"] == 1
