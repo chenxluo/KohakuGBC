@@ -46,6 +46,9 @@ DEFAULTS = {
     # the image query also takes the picture's existing captions for its reference (MGBC 0048): a
     # real picture's root is the reply, and the old description only grounds it
     "caption_hint": False,
+    # a text root's captions were written in this language (MGBC 0057): the descs on the image
+    # vertex that are their text carry ``lang``; the machine writes every other desc in English
+    "caption_lang": "",
     # the image query also answers the picture's making as a ``content_kind`` field (MGBC 0054):
     # a real picture's photography pass asks the photographic attributes in a call of its own
     # only of a camera picture, so a mixed source's renders and drawings cost no such call

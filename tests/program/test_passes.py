@@ -74,6 +74,21 @@ def test_a_seeded_root_on_the_adult_path_asks_the_whole_image_level_once(tmp_pat
     assert not asked(plain, "image_level")
 
 
+def test_a_text_roots_captions_carry_the_language_they_were_written_in(tmp_path):
+    ja = job(tmp_path, caption_lang="ja")
+    ja["captions"] = {"detail": "少女 A girl が立っている。"}  # the reply's element must ground in the caption
+    graph = json.loads(run(ja, Models())["graph"])
+    image, = (v for v in graph["vertices"] if v["label"] == "image")
+    assert [(d["label"], d.get("lang")) for d in image["descs"]] == [("detail", "ja")]
+    # English is the machine's language: no mark; and a query root never marks its own words
+    plain = json.loads(run(job(tmp_path / "plain"), Models())["graph"])
+    assert all("lang" not in d for v in plain["vertices"] for d in v["descs"])
+    from kohakugbc.nodes.relations import to_gbc
+    records = [{"ids": [["", "image", None]], "box": None, "descs": [["An old caption.", "detail", [""]]], "children": []}]
+    text, _ = to_gbc({"path": "x.png", "size": [400, 400]}, records, complete({"root": "query", "caption_lang": "ja"}))
+    assert all("lang" not in d for v in json.loads(text)["vertices"] for d in v["descs"])
+
+
 def test_the_query_root_keeps_its_image_query_and_makes_no_level_call(tmp_path):
     models = Models()
     run(job(tmp_path, adult=True, root="query"), models)

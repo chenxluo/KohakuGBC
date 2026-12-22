@@ -232,13 +232,20 @@ def extend(records: list, answered: list) -> list:
 
 @node(outputs=["graph", "stats"])
 def to_gbc(image: dict, records: list, controls: dict) -> tuple:
-    """The GBC graph of the records (JSON text) and its counts."""
+    """The GBC graph of the records (JSON text) and its counts. A text root's captions carry the
+    language they were written in (``caption_lang``, MGBC 0057): the image vertex's detail and
+    short descs, which are the old caption's text, get ``lang``; a desc without it is English."""
     text, counts = to_text(records, image["path"], image["size"])
     marked = {r["ids"][0][0] for r in records if r.get("person") and r.get("descs")}
-    if text is not None and marked:
+    lang = controls.get("caption_lang") if controls["root"] == "text" else ""
+    if text is not None and (marked or lang):
         graph = json.loads(text)
         for v in graph.get("vertices") or ():
             if v["vertex_id"] in marked:
                 v["person"] = True
+            if lang and v["label"] == "image":
+                for d in v.get("descs") or []:
+                    if d.get("label") in ("detail", "short"):
+                        d["lang"] = lang
         text = json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
     return text, counts
