@@ -10,6 +10,7 @@ Provide Appropriate Caption (If Object Is Present):
 - Describe the object itself, never the picture: do not mention a close-up, a crop, zooming, framing, the photograph, the view or the composition. Those are properties of how the object was photographed, not of the object.
 - Never begin the caption with "A close-up", "This image shows", "The picture depicts" or the like: begin with the object itself, e.g. "Light blue eyes, with prominent eyelashes ...".
 - The description should contain at most 50 words.
+- If any part of the object is covered by pixelated mosaic, blur or a bar (censorship), say so and name what is hidden.
 
 Assessment of Prominent Features:
 - Evaluate the described features to determine if any stand out for further description and are detectable by an object detection model. This is crucial for complex objects such as 'man', 'woman', 'family', 'couple', 'cat', or 'house', where components or distinctive attributes are significant. For example, when analyzing 'woman', consider elements like dress (single), skirt (single), or hair (single) as prominent features. For simpler objects like 'cup' or 'chair', additional descriptions may not be needed.

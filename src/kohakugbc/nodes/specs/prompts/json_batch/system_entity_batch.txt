@@ -5,6 +5,7 @@ Verify Object Presence:
 
 Provide Appropriate Caption (If Object Is Present):
 - A detailed description of the object, focusing solely on its features without reference to other elements. At most 50 words.
+- If any part of the object is covered by pixelated mosaic, blur or a bar (censorship), say so and name what is hidden.
 
 Identification of Prominent Features (If Applicable):
 - List parts or components of the object that stand out and are detectable by an object detection model (e.g. for 'woman': dress, skirt, hair; for 'car': wheels, hood ornament). Simple objects like 'cup' may have none.
