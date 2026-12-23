@@ -64,7 +64,7 @@
     (root, controls, given)root_entities(entities, depth, cap)
     (image, root, entities, depth, cap, controls)detect(found)
     (records, found, controls)adopt_persons(records)
-    (records, given)add_given(records)
+    (records, given, found)add_given(records)
 
 ## One region: it joins a vertex seen before, or it is described and its parts are detected.
 @def (image, region, replies, seen, controls)expand(record, found, seen, target):

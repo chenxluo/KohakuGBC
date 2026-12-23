@@ -299,8 +299,9 @@ def given_records(elements) -> list[dict]:
     by another pass, each with its carrier's box): each a vertex of its own, described as given.
     An element is ``{"text", "box", "descs"}``: its name; ``[left, top, right, bottom]``
     relative to the image; descriptions as a record's (``[text, label, [entity_id, ...]]``), at
-    least one. Ids as detection numbers instances: the name alone when one element has it,
-    ``<name>_<k>`` when several do. A given record carries ``given``."""
+    at least one. Ids as detection numbers instances: the name alone when one element has it,
+    ``<name>_<k>`` when several do. A given record carries ``given``; one whose element said
+    ``"extra": True`` carries that too (MGBC 0059: kept only where no detected box is the same)."""
     items = [
         (
             str(e["text"]).strip(),
@@ -328,7 +329,8 @@ def given_records(elements) -> list[dict]:
         had[text] = had.get(text, 0) + 1
         entity_id = text if count[text] == 1 else f"{text}_{had[text] - 1}"
         out.append(
-            {**record([[entity_id, "entity", text]], [*box, None], descs, []), "given": True}
+            {**record([[entity_id, "entity", text]], [*box, None], descs, []), "given": True,
+             **({"extra": True} if e.get("extra") else {})}
         )
     return out
 
@@ -343,7 +345,29 @@ def give_elements(root: dict, elements) -> tuple[dict, list]:
     return {**root, "children": [*children, *[g["ids"][0] for g in given]]}, given
 
 
+
+def same_box(a: list, b: list) -> bool:
+    """Two boxes name one thing: half their union in common, or one all but inside the other and
+    no larger than 1.5 times it."""
+    inter = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    area_a, area_b = (a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])
+    union = area_a + area_b - inter
+    if not union:
+        return False
+    small, large = min(area_a, area_b), max(area_a, area_b)
+    return inter / union >= 0.5 or (inter / small >= 0.8 and large <= 1.5 * small)
+
+
 @node(outputs=["records"])
-def add_given(records: list, given: list) -> list:
-    """The given elements' records after the root's."""
-    return [*records, *given]
+def add_given(records: list, given: list, found: list) -> list:
+    """The given elements' records after the root's. An ``extra`` one stands only where nothing
+    the first round detected is the same box (MGBC 0059: a given element an entity already names
+    is dropped, and gone from the root's children too)."""
+    boxes = [r["box"][:4] for r in found]
+    drop = {g["ids"][0][0] for g in given
+            if g.get("extra") and any(same_box(g["box"][:4], b) for b in boxes)}
+    kept = [g for g in given if g["ids"][0][0] not in drop]
+    if drop:
+        return [{**records[0], "children": [c for c in records[0].get("children") or [] if c[0] not in drop]},
+                *records[1:], *kept]
+    return [*records, *kept]

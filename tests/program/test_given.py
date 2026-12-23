@@ -187,3 +187,16 @@ def test_tags_about_writing_are_attributes_of_what_carries_it():
         graph, moved, [], {**controls, "tag_placement": "place", "tag_region_margin": 1.0}
     )
     assert placed == {"": {"solo": 0.9}, "speech bubble_0": {"speech_bubble": 0.9}}
+
+
+def test_an_extra_element_stands_only_where_nothing_detected_is_the_same_box(tmp_path):
+    """MGBC 0059: interface writing is extra; where an entity already names the box, the entity
+    stands and the extra is gone from the graph and from the image's children."""
+    same, apart = [0.01, 0.01, 0.49, 0.49], [0.5, 0.0, 0.9, 0.04]
+    elements = [{**bubble(0, same), "extra": True}, {**bubble(1, apart), "extra": True}, bubble(2, same)]
+    out = run(job(tmp_path, elements), Models())
+    by = {v["vertex_id"]: v for v in json.loads(out["graph"])["vertices"]}
+    assert "speech bubble_0" not in by and "speech bubble_1" in by and "speech bubble_2" in by
+    named = [e["text"] for e in by[""]["out_edges"] if by[e["target"]]["label"] != "relation"]
+    assert named == ["girl", "boy", "speech bubble", "speech bubble"]
+    assert root.same_box([0, 0, 1, 1], [0.1, 0.1, 1.0, 1.0]) and not root.same_box([0, 0, 1, 0.1], [0, 0, 1, 1])
