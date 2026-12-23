@@ -200,3 +200,13 @@ def test_an_extra_element_stands_only_where_nothing_detected_is_the_same_box(tmp
     named = [e["text"] for e in by[""]["out_edges"] if by[e["target"]]["label"] != "relation"]
     assert named == ["girl", "boy", "speech bubble", "speech bubble"]
     assert root.same_box([0, 0, 1, 1], [0.1, 0.1, 1.0, 1.0]) and not root.same_box([0, 0, 1, 0.1], [0, 0, 1, 1])
+
+
+def test_a_dropped_extra_takes_no_text_vertex_of_the_same_name_with_it():
+    """A picture's text ``logo`` and an interface element the model also called ``logo``: the
+    element goes where an entity has its box, the text stays, so does the image's edge to it."""
+    entity = {"ids": [["sign", "entity", "sign"]], "box": [0.5, 0.5, 0.9, 0.6, None]}
+    text = {"ids": [["logo", "text", "logo"]], "box": [0.55, 0.52, 0.6, 0.58, None]}
+    extra = {"ids": [["logo", "entity", "logo"]], "box": [0.5, 0.5, 0.9, 0.6, None], "given": True, "extra": True}
+    out = root.prune_extras([{"ids": [["", "image", ""]], "children": [("sign", "entity"), ("logo", "text")]}, text, entity, extra])
+    assert [r["ids"][0][0] for r in out[1:]] == ["logo", "sign"] and out[0]["children"] == [("sign", "entity"), ("logo", "text")]

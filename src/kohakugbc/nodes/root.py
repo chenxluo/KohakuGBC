@@ -370,9 +370,13 @@ def prune_extras(records: list) -> list:
     (MGBC 0059: interface writing that names what an entity already names is dropped, and gone
     from the root's children too)."""
     found = [r["box"][:4] for r in records if r.get("box") and not r.get("given")]
-    drop = {r["ids"][0][0] for r in records
-            if r.get("given") and r.get("extra") and any(same_box(r["box"][:4], b) for b in found)}
-    if not drop:
-        return records
-    return [{**records[0], "children": [c for c in records[0].get("children") or [] if c[0] not in drop]},
-            *[r for r in records[1:] if r["ids"][0][0] not in drop]]
+
+    def same(r: dict) -> bool:  # an extra given one that names an entity's box
+        return bool(r.get("given") and r.get("extra") and any(same_box(r["box"][:4], b) for b in found))
+
+    kept = [r for r in records[1:] if not same(r)]
+    gone = [r["ids"][0][0] for r in records[1:] if same(r)]
+    still = {r["ids"][0][0] for r in kept}  # a text vertex may share a dropped one's name: it stays
+    return records if len(kept) == len(records) - 1 else [
+        {**records[0], "children": [c for c in records[0].get("children") or [] if c[0] not in gone or c[0] in still]},
+        *kept]
