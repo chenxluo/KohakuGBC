@@ -29,6 +29,9 @@ DEFAULTS = {
     "nms_iou": 0.2,
     "nms_iou_single": 0.05,
     "drop_containers": True,
+    # a single object keeps its best-scoring box though it holds other boxes, which go instead
+    # (MGBC 0064: a person filling the picture was dropped for the smaller people inside it)
+    "keep_best_box": False,
     # Regions per VLM request; leaves captioned by the parent's reply
     "entity_batch": 1,
     "leaf_caption": "query",

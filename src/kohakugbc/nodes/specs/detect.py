@@ -57,10 +57,13 @@ def select(
     nms_iou: float = NMS_MULTIPLE,
     nms_iou_single: float = NMS_SINGLE,
     drop_containers: bool = True,
+    keep_best_box: bool = False,
 ) -> list[list]:
     """The boxes one text keeps, relative to the crop, as ``[l, t, r, b, confidence]``: scores
     above ``score``, NMS at ``nms_iou`` (``nms_iou_single`` for a single object), a box that
-    contains another dropped (``drop_containers``); the PoC's selection by default."""
+    contains another dropped (``drop_containers``); the PoC's selection by default. With
+    ``keep_best_box`` a single object keeps its best-scoring box though it holds other boxes,
+    and those go instead (MGBC 0064)."""
     boxes = np.asarray(raw_boxes, dtype=np.float32).reshape(-1, 4)
     scores = np.asarray(raw_scores, dtype=np.float32)
 
@@ -87,12 +90,18 @@ def select(
         for i in order
     ]
 
-    # Drop boxes that contain another box (remove_inside=False)
+    # Drop boxes that contain another box (remove_inside=False). A single object keeping its
+    # best box (MGBC 0064): that box stays whatever it holds, and the boxes inside it go
     if drop_containers:
+        best = kept[0] if single and keep_best_box and kept else None
         kept = [
             b
             for k, b in enumerate(kept)
-            if not any(bx.inside(o, b) for m, o in enumerate(kept) if m != k)
+            if b is best
+            or not (
+                (best is not None and bx.inside(b, best))
+                or any(bx.inside(o, b) for m, o in enumerate(kept) if m != k)
+            )
         ]
 
     # A single object keeps the boxes close to the best score
@@ -131,6 +140,7 @@ def children(raw: dict, size: list, request: dict, entities: list, parent_box, c
             controls["nms_iou"],
             controls["nms_iou_single"],
             controls["drop_containers"],
+            controls["keep_best_box"],
         )
         if kept:
             found[text] = kept
