@@ -4,7 +4,8 @@ A request is ``{"key", "texts", "box"}``: open-vocabulary texts to find in the c
 (None: the whole image). The detector answers raw boxes in crop pixels: ``{"boxes": [[l, t, r,
 b]], "scores": [s], "labels": [text index]}``. Selection is ml-gbc's ``DetectionTextInput
 .select_bboxes`` per text, computed in float32 like torch and torchvision's CPU NMS, so the
-boxes it keeps are bit for bit those ml-gbc keeps.
+boxes it keeps are bit for bit those ml-gbc keeps under the PoC's rule; MGBC 0064's
+``keep_best_box`` (off by default) is the fork's own.
 """
 
 import numpy as np
