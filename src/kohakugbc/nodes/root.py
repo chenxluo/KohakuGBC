@@ -343,7 +343,12 @@ def give_elements(root: dict, elements) -> tuple[dict, list]:
     given = given_records(elements)
     named = {singular(g["ids"][0][2]) for g in given}
     children = [list(c) for c in root["children"] if singular(c[2]) not in named]
-    return {**root, "children": [*children, *[g["ids"][0] for g in given]]}, given
+    given_boxes = [g["box"] for g in given if g.get("box")]
+    return {
+        **root,
+        "children": [*children, *[g["ids"][0] for g in given]],
+        **({"given_boxes": given_boxes} if given_boxes else {}),
+    }, given
 
 
 
@@ -354,11 +359,16 @@ def add_given(records: list, given: list) -> list:
 
 
 @node(outputs=["records"])
-def prune_extras(records: list) -> list:
-    """The records without the ``extra`` given ones an entity of any round has the same box as
-    (MGBC 0059: interface writing that names what an entity already names is dropped, and gone
-    from the root's children too)."""
-    found = [r["box"][:4] for r in records if r.get("box") and not r.get("given")]
+def prune_extras(records: list, controls: dict | None = None) -> list:
+    """The records without the ``extra`` given ones an entity of any round (or, with
+    ``same_box_merge``, a non-extra given vertex such as text, MGBC 0059/0066) has the same box
+    as; gone from the root's children too."""
+    against_given = bool((controls or {}).get("same_box_merge"))
+    found = [
+        r["box"][:4]
+        for r in records
+        if r.get("box") and (not r.get("extra") if against_given else not r.get("given"))
+    ]
 
     def same(r: dict) -> bool:  # an extra given one that names an entity's box
         return bool(

@@ -23,7 +23,7 @@ from kohakugbc.nodes.specs import parse, trace
 from kohakugbc.nodes.text import is_person
 
 MARGIN = 0.15  # of the person box's own side: the crop keeps a little around them (MGBC 0027's rule, smaller)
-SYSTEM = """You read one person in an animated picture. Answer about that person alone, in plain
+SYSTEM = """You read one person in a picture. Answer about that person alone, in plain
 standard English words (never another language, whatever language the picture is lettered in):
 - pose: the person's visual body posture and stance (how their body, head, and limbs are
 positioned).
@@ -53,6 +53,41 @@ NAMED = re.compile(
     r"|baby|babies|human|humans)\b",
     re.I,
 )
+POSSESSIVE_PART = re.compile(
+    r"\b(?:person|people|man|woman|men|women|boy|girl|boys|girls|child|children|kid|kids"
+    r"|baby|babies|human|humans)'s\s+"
+    r"(?:(?:lower|upper|left|right|bare|naked|exposed|smooth|pale|tanned|slender)\s+)*"
+    r"(?:hand|hands|foot|feet|leg|legs|arm|arms|forearm|forearms|finger|fingers|toe|toes"
+    r"|limb|limbs|torso|hip|hips|waist|back|shoulder|shoulders|neck|chest|breast|breasts"
+    r"|skin|body|hair|face|eye|eyes|head|knee|knees|thigh|thighs|calf|calves|ankle|ankles"
+    r"|wrist|wrists|elbow|elbows|buttocks?)\b",
+    re.I,
+)
+HUMAN_PART = re.compile(
+    r"\bhuman\s+(?:(?:lower|upper|left|right|bare|naked|exposed|smooth|pale|tanned|slender)\s+)*"
+    r"(?:hand|hands|foot|feet|leg|legs|arm|arms|forearm|forearms|finger|fingers|toe|toes"
+    r"|limb|limbs|torso|hip|hips|waist|back|shoulder|shoulders|neck|chest|breast|breasts"
+    r"|skin|body|hair|face|eye|eyes|head|knee|knees|thigh|thighs)\b",
+    re.I,
+)
+NON_PERSON_SUBJECT = re.compile(
+    r"\b(?:logo|plush|plushie|stuffed|doll|figurine|statue|mannequin|toy|balloon|pillow"
+    r"|cushion|sticker|icon|tattoo|decal|keychain|charm)\b",
+    re.I,
+)
+
+
+def names_a_person(desc: str) -> bool:
+    """Whether a region's own description names a person as its subject (MGBC 0065/0066),
+    excluding possessive body parts (``a person's lower leg``, ``a human hand``) and non-person
+    artifacts (``a graphic logo featuring a woman``, ``a plush toy of a girl``)."""
+    if not desc:
+        return False
+    cleaned = HUMAN_PART.sub("", POSSESSIVE_PART.sub("", desc))
+    m = NAMED.search(cleaned)
+    if not m:
+        return False
+    return NON_PERSON_SUBJECT.search(cleaned[: m.start()]) is None
 
 
 def crop_box(box: list, margin: float = MARGIN) -> list:
@@ -62,18 +97,21 @@ def crop_box(box: list, margin: float = MARGIN) -> list:
     return [max(0.0, left - dx), max(0.0, top - dy), min(1.0, right + dx), min(1.0, bottom + dy)]
 
 
-def people(graph: dict) -> list[dict]:
+def people(graph: dict, *, marked_only: bool = False) -> list[dict]:
     """The picture's person vertices: id and box, in the graph's order. A person is an entity
     named by a person word that hangs from the image or from a composition of the image's; a
     vertex whose id extends a person's own with a feature (``girl_hair``, ``woman red eyes``)
     is that person's part and is left out, while a numbered instance (``girl_0``) is another
-    person."""
+    person. Interface elements (kind-prefixed with ``": "``) are never people; with
+    ``marked_only`` (when ``person_mark`` marked root elements and surviving fallback people,
+    MGBC 0066) only vertices carrying ``person=True`` qualify."""
     vertices = graph.get("vertices") or []
     top = {""} | {v["vertex_id"] for v in vertices if v.get("label") == "composition"
                   and any(e.get("source") == "" for e in v.get("in_edges") or [])}
     words = [v for v in vertices
              if v.get("label") == "entity" and (v.get("bbox") or {}).get("left") is not None
-             and (v.get("person") or is_person(v.get("vertex_id") or ""))
+             and ": " not in (v.get("vertex_id") or "")
+             and (bool(v.get("person")) if marked_only else (v.get("person") or is_person(v.get("vertex_id") or "")))
              and any(e.get("source") in top for e in v.get("in_edges") or [])]
     ids = [v["vertex_id"] for v in words]
     out = []
@@ -89,7 +127,12 @@ def people(graph: dict) -> list[dict]:
 @node(outputs=["people"])
 def persons(graph: str, controls: dict) -> list[dict]:
     """Whom to ask about: nobody while the control is off."""
-    return people(json.loads(graph)) if controls["person_attrs"] else []
+    marked_only = (
+        bool(controls.get("person_mark"))
+        and bool(controls.get("person_check"))
+        and controls.get("root") != "tags"
+    )
+    return people(json.loads(graph), marked_only=marked_only) if controls["person_attrs"] else []
 
 
 @node(outputs=["request"])
@@ -133,6 +176,63 @@ def detail_of(rec: dict) -> str:
     return next((d[0] for d in rec.get("descs") or [] if d[1] == "detail"), "")
 
 
+def _check_request(image: dict, rec: dict, controls: dict) -> dict:
+    patch = images.picture(image, crop_box(rec["box"]), controls)
+    return specs.request(
+        trace.vlm_key(
+            "person_check", "person", image["key"], vertex=rec["ids"][0][0],
+            box=trace.box_key(rec["box"]),
+        ),
+        CHECK_SYSTEM,
+        CHECK_QUERY.format(description=detail_of(rec)),
+        [[None, patch]],
+        "person_check.json",
+        32,
+    )
+
+
+@node(outputs=["request", "needed"])
+def person_check_request(image: dict, record, controls: dict) -> tuple[dict | None, bool]:
+    """Inline check request inside ``expand`` (MGBC 0065/0066): asked right after a fallback
+    region is described and before its parts are detected, so non-persons never spend the node
+    budget or expand children."""
+    if controls["person_check"] and record is not None and record.get("word") and record.get("box") and record.get("descs"):
+        return _check_request(image, record, controls), True
+    return None, False
+
+
+@node(outputs=["record", "seen"])
+def confirm_person(record: dict, reply: str, seen: list) -> tuple[dict | None, list]:
+    """Keep the fallback record unless the check answers false and the description itself does
+    not name a person as its subject; a dropped record also leaves ``seen`` (MGBC 0065/0066)."""
+    said = parse.load_json(reply or "")
+    ans = said.get("person") if isinstance(said, dict) else None
+    if ans is False and not names_a_person(detail_of(record)):
+        vid = record["ids"][0][0]
+        return None, [e for e in seen if e["vertex"] != vid]
+    return record, seen
+
+
+@node(outputs=["records"])
+def prune_orphan_words(records: list) -> list:
+    """Drop adopted fallback words from the image's children when none of their regions survived
+    (MGBC 0065/0066)."""
+    words = set(records[0].get("persons") or ())
+    if not words:
+        return records
+    still = {r["ids"][0][0] for r in records[1:] if r.get("descs")}
+
+    def stays(child) -> bool:
+        if child[0] not in words or child[1] != "entity":
+            return True
+        return any(k == child[0] or k.startswith(child[0] + "_") for k in still)
+
+    children = [c for c in records[0].get("children") or [] if stays(c)]
+    if len(children) == len(records[0].get("children") or []):
+        return records
+    return [{**records[0], "children": children}, *records[1:]]
+
+
 @node(outputs=["requests"])
 def person_checks(image: dict, records: list, controls: dict) -> list:
     """A crop request for every region a fallback word found and described (MGBC 0065): the
@@ -141,24 +241,11 @@ def person_checks(image: dict, records: list, controls: dict) -> list:
     if not controls["person_check"]:
         return []
 
-    out = []
-    for rec in records[1:]:
-        if rec.get("word") and rec.get("box") and rec.get("descs"):
-            patch = images.picture(image, crop_box(rec["box"]), controls)
-            out.append(
-                specs.request(
-                    trace.vlm_key(
-                        "person_check", "person", image["key"], vertex=rec["ids"][0][0],
-                        box=trace.box_key(rec["box"]),
-                    ),
-                    CHECK_SYSTEM,
-                    CHECK_QUERY.format(description=detail_of(rec)),
-                    [[None, patch]],
-                    "person_check.json",
-                    32,
-                )
-            )
-    return out
+    return [
+        _check_request(image, rec, controls)
+        for rec in records[1:]
+        if rec.get("word") and rec.get("box") and rec.get("descs")
+    ]
 
 
 @node(outputs=["said"])
@@ -184,7 +271,7 @@ def prune_nonpersons(records: list, said: list) -> list:
         for s in said
         if s["person"] is False
         and s["vertex"] in described
-        and not NAMED.search(detail_of(described[s["vertex"]]))
+        and not names_a_person(detail_of(described[s["vertex"]]))
     }
     if not gone:
         return records
@@ -207,6 +294,7 @@ def prune_nonpersons(records: list, said: list) -> list:
     ]
 
 
-__all__ = ["CHECK_QUERY", "CHECK_SYSTEM", "FIELDS", "NAMED", "QUERY", "SYSTEM", "count_persons",
-           "crop_box", "detail_of", "people", "person_checked", "person_checks", "person_request",
-           "person_said", "persons", "prune_nonpersons"]
+__all__ = ["CHECK_QUERY", "CHECK_SYSTEM", "FIELDS", "NAMED", "QUERY", "SYSTEM", "confirm_person",
+           "count_persons", "crop_box", "detail_of", "names_a_person", "people",
+           "person_check_request", "person_checked", "person_checks", "person_request",
+           "person_said", "persons", "prune_nonpersons", "prune_orphan_words"]

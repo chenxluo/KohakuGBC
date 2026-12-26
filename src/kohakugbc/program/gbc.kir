@@ -91,6 +91,13 @@
             (request, controls)ask(answer)
             (answer)model_reply(reply)
         (region, reply)entity_record(record)
+        @hint lane="cpu"
+        (image, record, controls)person_check_request(check_req, check_now)
+        (check_now)branch(`do_check`, `checked`)
+        do_check:
+            (check_req, controls)ask(check_reply)
+            (record, check_reply, seen)confirm_person(record, seen)
+        checked:
         (record, region, controls)parts(entities, depth, cap, look)
         (look)branch(`below`, `leaf`)
         below:
@@ -149,22 +156,11 @@
         (records, found, controls)adopt_persons(records)
     nothing:
 
-## The regions the fallback words found are asked on their crop, with their own description,
-## whether a person is there; one that is not, by the reply and by its description alike, is
-## out of the graph with its parts (MGBC 0065).
-@def (image, records, controls)check_persons(records):
-    (image, records, controls)person_checks(requests)
-    (requests)collect(req, `confirm`, said -> saids)
-    confirm:
-        (req, controls)ask(reply)
-        (req, reply)person_checked(said)
-    (records, saids)prune_nonpersons(records)
-
 ## Relation and composition questions over the entities found, and their answers.
 @def (image, records, controls)relate(records):
-    (image, records, controls)check_persons(records)
+    (records)prune_orphan_words(records)
     (records)drop_relational(records)
-    (records)prune_extras(records)
+    (records, controls)prune_extras(records)
     @hint lane="cpu"
     (image, records, controls)relational_queries(queries)
     (queries)collect(q, `one`, record -> answered)
@@ -181,7 +177,7 @@
     @hint lane="cpu"
     (image)open_image(image)
     (image, captions, tags, controls, elements)root(records, found, given)
-    ()empty_seen(seen)
+    (given, controls)init_seen(seen)
     ()empty_frontier(frontier)
     (frontier, found)push(frontier)
     rounds = 0

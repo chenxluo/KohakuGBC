@@ -29,15 +29,21 @@ DEFAULTS = {
     "nms_iou": 0.2,
     "nms_iou_single": 0.05,
     "drop_containers": True,
-    # a single object keeps its best-scoring box though it holds other boxes, which go instead
-    # (MGBC 0064: a person filling the picture was dropped for the smaller people inside it)
+    # a single object keeps its best-scoring box though it holds other boxes, which go instead;
+    # a set drops a box as a container only when it holds a higher/equal box or >=2 credible boxes
+    # (MGBC 0064, 0066)
     "keep_best_box": False,
+    # cross-depth same-noun merge on same_box, non-extra given seeded into seen, and state-adjective
+    # leaf feature filtering (MGBC 0066)
+    "same_box_merge": False,
     # Regions per VLM request; leaves captioned by the parent's reply
     "entity_batch": 1,
     "leaf_caption": "query",
     # Which relational questions, and where they are asked
     "relational": "both",
     "relate": "end",
+    # exclude extra given elements (UI overlays) from scene relation queries (MGBC 0066)
+    "skip_extra_relations": False,
     # Pictures the VLM is sent: the longer side scaled down to this many pixels
     "max_side": 1568,
     # Same-object check: embedding similarity at least this

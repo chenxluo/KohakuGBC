@@ -213,3 +213,93 @@ def test_a_dropped_extra_takes_no_text_vertex_of_the_same_name_with_it():
     extra = {"ids": [["logo", "entity", "logo"]], "box": [0.5, 0.5, 0.9, 0.6, None], "given": True, "extra": True}
     out = root.prune_extras([{"ids": [["", "image", ""]], "children": [("sign", "entity"), ("logo", "text")]}, text, entity, extra])
     assert [r["ids"][0][0] for r in out[1:]] == ["logo", "sign"] and out[0]["children"] == [("sign", "entity"), ("logo", "text")]
+
+
+def test_extra_is_pruned_against_non_extra_text_vertex_on_same_box():
+    """MGBC 0066: a UI extra element sharing same_box with a non-extra given text vertex is
+    dropped so the text vertex (with exact transcript) stands alone."""
+    text = {"ids": [["interface text_0", "entity", "interface text"]], "box": [0.1, 0.01, 0.2, 0.05, None], "given": True}
+    ui = {"ids": [["interface element: time", "entity", "interface element: time"]],
+          "box": [0.1, 0.01, 0.2, 0.05, None], "given": True, "extra": True}
+    root_rec = {"ids": [["", "image", ""]], "children": [
+        ["interface text_0", "entity", "interface text"],
+        ["interface element: time", "entity", "interface element: time"],
+    ]}
+    out = root.prune_extras([root_rec, text, ui], {"same_box_merge": True})
+    assert [r["ids"][0][0] for r in out[1:]] == ["interface text_0"]
+    assert out[0]["children"] == [["interface text_0", "entity", "interface text"]]
+    # off (v1 frozen): extra is not pruned against another given record
+    out_v1 = root.prune_extras([root_rec, text, ui], {"same_box_merge": False})
+    assert [r["ids"][0][0] for r in out_v1[1:]] == ["interface text_0", "interface element: time"]
+
+
+def test_skip_extra_relations_excludes_ui_from_scene_relations(tmp_path):
+    """MGBC 0066: with skip_extra_relations, extra UI vertices stay in the graph but do not
+    participate in scene relation queries; off keeps PoC behavior."""
+    ui_a = {"text": "icon button: Pause", "box": [0.8, 0.85, 0.88, 0.92],
+            "descs": [["An on-screen icon button: Pause.", "detail", []]], "extra": True}
+    ui_b = {"text": "icon button: Close", "box": [0.9, 0.02, 0.98, 0.08],
+            "descs": [["An on-screen icon button: Close.", "detail", []]], "extra": True}
+
+    rel_asked = []
+
+    class RelSpy(Models):
+        def chat(self, request):
+            if request["schema"] == "relation.json":
+                rel_asked.append(json.loads(request["key"])["entities"])
+            return super().chat(request)
+
+    out_skip = run(job(tmp_path, [ui_a, ui_b], skip_extra_relations=True), RelSpy())
+    by_skip = {v["vertex_id"]: v for v in json.loads(out_skip["graph"])["vertices"]}
+    assert "icon button: Pause" in by_skip and "icon button: Close" in by_skip
+    assert all("icon button: Pause" not in [e[0] for e in ents] for ents in rel_asked)
+
+    rel_asked.clear()
+    run(job(tmp_path, [ui_a, ui_b], skip_extra_relations=False), RelSpy())
+    assert any("icon button: Pause" in [e[0] for e in ents] for ents in rel_asked)
+
+
+def test_same_box_merge_dedups_cross_depth_clones_given_and_state_adjectives():
+    """MGBC 0066: same_box_merge merges equal-singular cross-depth regions on same_box without
+    embeddings, seeds non-extra given into seen, and filters state-adjective sub-features."""
+    from kohakugbc.nodes import regions
+    from kohakugbc.program.controls import complete
+
+    on, off = complete({"same_box_merge": True}), complete({"same_box_merge": False})
+    # Cross-depth same-noun clone at IoU ~0.68 (below 0.85 overlap_threshold)
+    first = {"vertex": "christmas trees_0", "box": [0.1, 0.1, 0.5, 0.6, 0.9],
+             "texts": ["christmas trees"], "vecs": [None]}
+    clone = {"id": "storefront_christmas trees_0", "text": "christmas trees",
+             "box": [0.12, 0.12, 0.48, 0.52, 0.93]}
+    other = {"id": "storefront_door", "text": "door", "box": [0.12, 0.12, 0.48, 0.52, 0.9]}
+
+    assert regions.embed_needs([first], clone, on) == []
+    _, is_new, target = regions.register([first], clone, [], [], on)
+    assert not is_new and target == "christmas trees_0"
+    # Different noun at same IoU 0.68 does NOT merge
+    _, is_new_other, target_other = regions.register([first], other, [], [], on)
+    assert is_new_other and target_other is None
+    # Off: PoC rule does not merge below 0.85
+    _, is_new_off, _ = regions.register([first], clone, [], [], off)
+    assert is_new_off
+
+    # Non-extra given seeded into seen; extra UI is not
+    given = root.given_records([
+        {"text": "sign", "box": [0.1, 0.1, 0.4, 0.3], "descs": [["A sign.", "detail", []]]},
+        {"text": "icon button: X", "box": [0.8, 0.0, 0.9, 0.1], "descs": [["Close.", "detail", []]], "extra": True},
+    ])
+    seeded = regions.init_seen(given, on)
+    assert [e["vertex"] for e in seeded] == ["sign"]
+    assert regions.init_seen(given, off) == []
+
+    # State-adjective leaf features filtered when same_box_merge is on
+    rec = {"children": [
+        ["woman_nude", "single", "nude"],
+        ["woman_shirtless", "single", "shirtless"],
+        ["woman_hat", "single", "hat"],
+    ]}
+    reg = {"depth": 1}
+    ents_on, _, _, _ = regions.parts(rec, reg, on)
+    ents_off, _, _, _ = regions.parts(rec, reg, off)
+    assert [e[2] for e in ents_on] == ["hat"]
+    assert [e[2] for e in ents_off] == ["nude", "shirtless", "hat"]

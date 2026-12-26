@@ -58,7 +58,8 @@ def coverage_root(records: list, reply: str, controls: dict) -> tuple[list, list
 
 @node(outputs=["root"])
 def root_of(records: list) -> dict:
-    return records[0]
+    existing = [r["box"] for r in records[1:] if r.get("box")]
+    return {**records[0], **({"existing_boxes": existing} if existing else {})}
 
 
 # ---- relational queries (get_relational_queries) ------------------------------------------------
@@ -69,10 +70,14 @@ def drop_relational(records: list) -> list:
     return [r for r in records if r["ids"][0][1] not in RELATIONAL]
 
 
-def _queries_for(vertex: dict, by_id: dict, image_key: str, given: set) -> tuple[list, list]:
+def _queries_for(
+    vertex: dict, by_id: dict, image_key: str, given: set, skip_extra: set | None = None
+) -> tuple[list, list]:
     """The composition queries and the relation query (if any) a vertex's children pose; given
-    elements (`given`, their vertex ids) are related like the rest and never composed."""
+    elements (`given`, their vertex ids) are related like the rest and never composed. With
+    ``skip_extra``, extra given vertices (UI overlays, MGBC 0066) are excluded from relations."""
     vid = vertex["vertex_id"]
+    skip = skip_extra or set()
     has_relation = False
     text_to_ids: dict[str, list[str]] = {}
     for edge in vertex["out_edges"]:
@@ -89,6 +94,8 @@ def _queries_for(vertex: dict, by_id: dict, image_key: str, given: set) -> tuple
 
     to_relate, compositions = [], []
     for ids, texts in ids_to_texts.items():
+        if set(ids) <= skip:
+            continue
         text = draw.rng("relational-text", image_key, vid, *texts).choice(texts)
         entity_id = f"{vid}_{text}" if vid else text
         # One region, or given elements only: nothing to compose
@@ -150,11 +157,12 @@ def relational_queries(image: dict, records: list, controls: dict) -> list:
     for v in graph["vertices"]:
         v["bbox"] = _box(v["bbox"])
     given = {r["ids"][0][0] for r in records if r.get("given")}
+    skip_extra = {r["ids"][0][0] for r in records if r.get("extra")} if controls.get("skip_extra_relations") else set()
     compositions, relations = [], []
     for v in graph["vertices"]:
         if v["label"] in RELATIONAL:
             continue
-        c, r = _queries_for(v, by_id, image["key"], given)
+        c, r = _queries_for(v, by_id, image["key"], given, skip_extra)
         compositions += c
         relations += r
     if not controls["part_relations"]:  # 0030: a vertex's own parts place each other by their boxes
@@ -236,7 +244,12 @@ def to_gbc(image: dict, records: list, controls: dict) -> tuple:
     language they were written in (``caption_lang``, MGBC 0057): the image vertex's detail and
     short descs, which are the old caption's text, get ``lang``; a desc without it is English."""
     text, counts = to_text(records, image["path"], image["size"])
-    marked = {r["ids"][0][0] for r in records if r.get("person") and r.get("descs")}
+    mark_words = bool(controls.get("person_check"))
+    marked = {
+        r["ids"][0][0]
+        for r in records
+        if (r.get("person") or (mark_words and r.get("word"))) and r.get("descs")
+    }
     lang = controls.get("caption_lang") if controls["root"] == "text" else ""
     if text is not None and (marked or lang):
         graph = json.loads(text)

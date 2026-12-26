@@ -91,19 +91,47 @@ def select(
         for i in order
     ]
 
-    # Drop boxes that contain another box (remove_inside=False). A single object keeping its
-    # best box (MGBC 0064): that box stays whatever it holds, and the boxes inside it go
+    # Drop boxes that contain another box (remove_inside=False). With keep_best_box (MGBC 0064,
+    # 0066): a single object keeps its best box and drops the ones inside it; a set drops a box
+    # as a container only when it holds a stronger/equal box or at least two credible boxes
+    # (a true group container), and surviving boxes drop weaker boxes inside them.
     if drop_containers:
-        best = kept[0] if single and keep_best_box and kept else None
-        kept = [
-            b
-            for k, b in enumerate(kept)
-            if b is best
-            or not (
-                (best is not None and bx.inside(b, best))
-                or any(bx.inside(o, b) for m, o in enumerate(kept) if m != k)
-            )
-        ]
+        if not keep_best_box:
+            kept = [
+                b
+                for k, b in enumerate(kept)
+                if not any(bx.inside(o, b) for m, o in enumerate(kept) if m != k)
+            ]
+        elif single:
+            best = kept[0] if kept else None
+            kept = [
+                b
+                for k, b in enumerate(kept)
+                if b is best
+                or not (
+                    (best is not None and bx.inside(b, best))
+                    or any(bx.inside(o, b) for m, o in enumerate(kept) if m != k)
+                )
+            ]
+        else:
+            containers = set()
+            for k, b in enumerate(kept):
+                insiders = [o for m, o in enumerate(kept) if m != k and bx.inside(o, b)]
+                if not insiders:
+                    continue
+                credible_cut = max(0.25, b[4] * 0.4)
+                if (
+                    any(o[4] >= b[4] for o in insiders)
+                    or sum(1 for o in insiders if o[4] >= credible_cut) >= 2
+                ):
+                    containers.add(k)
+            surviving = [b for k, b in enumerate(kept) if k not in containers]
+            kept = [
+                b
+                for k, b in enumerate(kept)
+                if k not in containers
+                and not any(s is not b and bx.inside(b, s) for s in surviving)
+            ]
 
     # A single object keeps the boxes close to the best score
     if single and kept:

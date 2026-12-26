@@ -240,3 +240,92 @@ def test_a_figurine_the_word_found_is_asked_and_left_out(tmp_path):
     assert persons.prune_nonpersons([image, toy, ears], silent) == [image, toy, ears]
     assert persons.NAMED.search("A cartoon character with a round head.") is None
     assert persons.NAMED.search("An anime-style girl with bangs.")
+
+
+def test_inline_person_check_skips_parts_and_reclaims_node_budget(tmp_path):
+    """MGBC 0066: person_check runs inside expand right after describing a fallback region, so
+    a rejected plush toy never triggers child detection and never consumes max_nodes budget."""
+    detected_boxes = []
+
+    class BudgetModels(Models):
+        REPLIES = {
+            **Models.REPLIES,
+            "seed_elements.json": (
+                '{"elements": [{"name": "Lamy", "multiplicity": "single"},'
+                ' {"name": "sake cup", "multiplicity": "single"}]}'
+            ),
+            "person_check.json": '{"person": false}',
+        }
+        # character is larger than sake cup so area_depth expands character FIRST
+        BOXES = {"character": [10, 10, 310, 310], "sake cup": [300, 300, 390, 390]}
+
+        def chat(self, request):
+            if request["schema"] == "entity.json":
+                ent = json.loads(request["key"])["entity"]
+                if ent == "character":
+                    return json.dumps({
+                        "present": True,
+                        "detailed_caption": "A plush toy with ears.",
+                        "features": [{"name": "ears", "multiplicity": "multiple"}],
+                    })
+                return json.dumps({"present": True, "detailed_caption": "A white ceramic cup.", "features": []})
+            return super().chat(request)
+
+        def detector(self, patch, request):
+            detected_boxes.append((request["box"], list(request["texts"])))
+            return super().detector(patch, request)
+
+    # max_nodes=2 allows root (1) + only 1 entity: character fails check, so sake cup gets the slot!
+    out = run(job(tmp_path, person_fallback=True, person_check=True, max_nodes=2, min_nodes=2), BudgetModels())
+    verts = {v["vertex_id"] for v in json.loads(out["graph"])["vertices"]}
+    assert "character" not in verts and "sake cup" in verts
+    # child detection for plush toy's "ears" never happened
+    assert not any("ears" in texts for _, texts in detected_boxes)
+
+
+def test_names_a_person_excludes_possessive_limbs_and_non_person_artifacts():
+    """MGBC 0066: possessive body parts and logos/toys do not override person_check=false."""
+    assert persons.names_a_person("A person is partially visible, wearing a dark sweater.")
+    assert persons.names_a_person("A woman lying on her back, holding a plush toy.")
+    assert persons.names_a_person("A young girl with long dark hair.")
+    assert not persons.names_a_person("A person's lower leg is visible, covered in a sock.")
+    assert not persons.names_a_person("A close-up view of a person's body, likely the torso.")
+    assert not persons.names_a_person("A human hand and forearm are visible.")
+    assert not persons.names_a_person("A section of a human limb, likely an arm or leg.")
+    assert not persons.names_a_person("A stylized graphic logo featuring a dark silhouetted woman.")
+    assert not persons.names_a_person("A plush toy of a girl sitting on a shelf.")
+
+
+def test_fallback_dedups_against_given_boxes_and_marked_only_people():
+    """MGBC 0066: fallback words skip boxes already held by given elements (e.g. text/logo),
+    and people(marked_only=True) excludes UI chrome and unmarked substring matches."""
+    given_root = {**ROOT, "given_boxes": [[0.1, 0.1, 0.3, 0.3, None]]}
+    texts = ["sake cup", "character"]
+    raw = raw_of(
+        {"sake cup": [px(0.7, 0.7, 0.8, 0.8)],
+         "character": [px(0.1, 0.1, 0.3, 0.3), px(0.4, 0.4, 0.6, 0.6)]},
+        texts,
+    )
+    found = found_of(raw, texts, [["sake cup", "single", "sake cup"]], complete({"person_fallback": True, "person_check": True}), given_root)
+    assert [(r["id"], r["box"][0]) for r in found] == [("sake cup", 0.7), ("character", 0.4)]
+    # with person_check off (v1 frozen), given_boxes are not checked
+    found_v1 = found_of(raw, texts, [["sake cup", "single", "sake cup"]], ON, given_root)
+    assert [r["id"] for r in found_v1] == ["sake cup", "character"] and found_v1[1]["box"][0] == 0.1
+
+    box = {"left": 0.1, "top": 0.1, "right": 0.3, "bottom": 0.3}
+    graph = {
+        "vertices": [
+            {"vertex_id": "", "label": "image", "bbox": box, "in_edges": [], "out_edges": []},
+            {"vertex_id": "woman", "label": "entity", "bbox": box, "person": True,
+             "in_edges": [{"source": "", "text": "woman", "target": "woman"}]},
+            {"vertex_id": "female torso silhouette", "label": "entity", "bbox": box,
+             "in_edges": [{"source": "", "text": "female torso silhouette", "target": "female torso silhouette"}]},
+            {"vertex_id": "notification: text box with Chinese characters", "label": "entity", "bbox": box,
+             "in_edges": [{"source": "", "text": "notification: text box with Chinese characters",
+                           "target": "notification: text box with Chinese characters"}]},
+        ]
+    }
+    # UI element is excluded even without marked_only
+    assert [p["vertex_id"] for p in persons.people(graph)] == ["woman", "female torso silhouette"]
+    # marked_only trusts person=True and drops unmarked substring matches
+    assert [p["vertex_id"] for p in persons.people(graph, marked_only=True)] == ["woman"]

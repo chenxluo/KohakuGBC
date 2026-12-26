@@ -50,15 +50,23 @@ def has_texts(request: dict) -> bool:
     return bool(request["texts"])
 
 
+STATE_ADJECTIVES = frozenset({
+    "nude", "naked", "shirtless", "topless", "bare",
+    "matte finish", "glossy finish", "blurry", "blurred",
+})
+
+
 def _is_person(region: dict) -> bool:
     return bool(region.get("person")) or is_person(region["text"])
 
 
-def _a_person_found(region: dict, kept: list, threshold: float) -> bool:
+def _a_person_found(region: dict, kept: list, threshold: float, extra_boxes=()) -> bool:
     """A person already kept (found by a name of theirs, or by an earlier word): that region and
-    this one cover each other, or it holds this one; or any entity already kept that has this
-    one's box (MGBC 0064: ``character`` found the snowman figurine a second time)."""
+    this one cover each other, or it holds this one; or any entity already kept (or given / from
+    an earlier round, MGBC 0065/0066) that has this one's box."""
     box = region["box"]
+    if any(bx.same_box(box, ob) for ob in extra_boxes):
+        return True
     return any(
         bx.same_box(box, o["box"])
         or (
@@ -76,13 +84,13 @@ def _over_headcount(kept: list, headcount) -> bool:
     """The count tags said how many people there are, and as many are kept already."""
     return headcount is not None and sum(_is_person(o) for o in kept) >= headcount
 
-def _without_doubles(found: list, words: set, threshold: float, headcount) -> list:
+def _without_doubles(found: list, words: set, threshold: float, headcount, extra_boxes=()) -> list:
     """``found`` without the fallback words' regions that stand for a person already kept, and
     without the ones beyond the count tags' number; each word's own regions numbered anew
     (``girl``, or ``character_0``, ``character_1``)."""
     kept = []
     for r in found:
-        if r["text"] in words and (_a_person_found(r, kept, threshold)
+        if r["text"] in words and (_a_person_found(r, kept, threshold, extra_boxes)
                                    or _over_headcount(kept, headcount)):
             continue
         kept.append(r)
@@ -116,7 +124,14 @@ def detected(raw: dict, patch, request: dict, parent: dict, entities: list, dept
                 for r in found
             ]
     if words:
-        found = _without_doubles(found, words, controls["overlap_threshold"], parent.get("headcount"))
+        extra_boxes = (
+            list(parent.get("given_boxes") or ()) + list(parent.get("existing_boxes") or ())
+            if controls.get("person_check")
+            else ()
+        )
+        found = _without_doubles(
+            found, words, controls["overlap_threshold"], parent.get("headcount"), extra_boxes
+        )
     captions = {}
     leaf = controls["leaf_caption"] == "parent" and depth >= controls["max_depth"]
     if leaf and parent["box"] is not None:
@@ -151,10 +166,32 @@ def empty_seen() -> list:
     return []
 
 
-def _candidates(seen: list, region: dict, threshold: float):
-    """``(k, entry)`` of every vertex seen before whose box overlaps the region's both ways."""
+@node(outputs=["seen"])
+def init_seen(given: list, controls: dict) -> list:
+    """Initial ``seen`` list: empty under PoC rules; with ``same_box_merge`` (MGBC 0066),
+    non-extra given vertices (text, censor parts, mosaic) are seeded so detection does not
+    duplicate their boxes."""
+    if not controls.get("same_box_merge"):
+        return []
+    return [
+        {"vertex": g["ids"][0][0], "box": g["box"], "texts": [g["ids"][0][2]], "vecs": [None]}
+        for g in given or ()
+        if g.get("box") and not g.get("extra")
+    ]
+
+
+def _candidates(seen: list, region: dict, threshold: float, same_box_merge: bool = False):
+    """``(k, entry)`` of every vertex seen before whose box overlaps the region's both ways, or
+    (with ``same_box_merge``) shares ``same_box`` with an equal singular name (MGBC 0066)."""
+    reg_s = singular(region["text"]) if same_box_merge else ""
     for k, entry in enumerate(seen):
         if bx.overlapped(region["box"], entry["box"], threshold):
+            yield k, entry
+        elif (
+            same_box_merge
+            and any(singular(t) == reg_s for t in entry["texts"])
+            and bx.same_box(region["box"], entry["box"])
+        ):
             yield k, entry
 
 
@@ -164,7 +201,9 @@ def embed_needs(seen: list, region: dict, controls: dict) -> list[str]:
     region's own and the overlapping vertices' names it compares by embedding (a different
     singular form), up to the first name equal in singular form. No overlap, no embedding."""
     need = []
-    for _, entry in _candidates(seen, region, controls["overlap_threshold"]):
+    for _, entry in _candidates(
+        seen, region, controls["overlap_threshold"], bool(controls.get("same_box_merge"))
+    ):
         for text, vec in zip(entry["texts"], entry["vecs"]):
             if singular(text) == singular(region["text"]):
                 return need
@@ -188,7 +227,9 @@ def register(
         for e in seen
     ]
     vec = known.get(region["text"])
-    for k, entry in _candidates(seen, region, controls["overlap_threshold"]):
+    for k, entry in _candidates(
+        seen, region, controls["overlap_threshold"], bool(controls.get("same_box_merge"))
+    ):
         for text, other in zip(entry["texts"], entry["vecs"]):
             if same_object(region["text"], text, vec, other, controls["same_threshold"]):
                 joined = {
@@ -251,10 +292,16 @@ def entity_record(region: dict, reply: str) -> dict:
 
 
 @node(outputs=["entities", "depth", "cap", "look"])
-def parts(record: dict, region: dict, controls: dict) -> tuple[list, int, int, bool]:
+def parts(record, region: dict, controls: dict) -> tuple[list, int, int, bool]:
     """The features to detect below the region, if it is not at the maximum depth."""
+    if record is None:
+        return [], 0, 0, False
     depth = region["depth"] + 1
-    entities = [e for e in record["children"] if detectable(e[2])]
+    filter_adj = bool(controls.get("same_box_merge"))
+    entities = [
+        e for e in record["children"]
+        if detectable(e[2]) and not (filter_adj and e[2].strip().lower() in STATE_ADJECTIVES)
+    ]
     return (
         entities,
         depth,
@@ -266,9 +313,12 @@ def parts(record: dict, region: dict, controls: dict) -> tuple[list, int, int, b
 @node(outputs=["records"])
 def add_result(records: list, region: dict, record, target) -> list:
     """The region's new record, or its join into ``target``: the target's ids gain the region,
-    its box widens to cover it."""
+    its box widens to cover it. A named (non-fallback) region joining a fallback record clears
+    ``word`` (MGBC 0066)."""
     if record is not None:
         return [*records, record]
+    if target is None:
+        return records
     out = []
     for rec in records:
         if rec["ids"][0][0] == target and rec["box"] is not None:
@@ -278,6 +328,8 @@ def add_result(records: list, region: dict, record, target) -> list:
                 "box": bx.union([rec["box"], region["box"]]),
                 **({"person": True} if region.get("person") else {}),
             }
+            if not region.get("word") and rec.get("word"):
+                rec.pop("word", None)
         out.append(rec)
     return out
 
