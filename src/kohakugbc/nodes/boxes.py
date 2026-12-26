@@ -1,6 +1,7 @@
 """Boxes as GBC uses them: ``[left, top, right, bottom, confidence]`` relative to the image.
 
-Ports of ml-gbc's ``Bbox`` arithmetic, operation for operation, so results agree to the bit.
+Ports of ml-gbc's ``Bbox`` arithmetic, operation for operation, so results agree to the bit;
+``same_box`` is MGBC's own (0059).
 """
 
 
@@ -24,6 +25,20 @@ def overlapped(a, b, threshold: float) -> bool:
 def inside(a, b) -> bool:
     """``a`` lies within ``b`` (``is_inside``)."""
     return a[0] >= b[0] and a[2] <= b[2] and a[1] >= b[1] and a[3] <= b[3]
+
+
+def same_box(a: list, b: list) -> bool:
+    """Two boxes name one thing: half their union in common, or one all but inside the other and
+    no larger than 1.5 times it."""
+    inter = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(
+        0.0, min(a[3], b[3]) - max(a[1], b[1])
+    )
+    area_a, area_b = (a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])
+    union = area_a + area_b - inter
+    if not union:
+        return False
+    small, large = min(area_a, area_b), max(area_a, area_b)
+    return inter / union >= 0.5 or (inter / small >= 0.8 and large <= 1.5 * small)
 
 
 def union(boxes: list) -> list:

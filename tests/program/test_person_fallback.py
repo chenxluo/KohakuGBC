@@ -7,7 +7,7 @@ import json
 import numpy as np
 from PIL import Image
 
-from kohakugbc.nodes import regions, root
+from kohakugbc.nodes import persons, regions, root
 from kohakugbc.program.controls import DEFAULTS, complete
 from kohakugbc.program.reference import run
 
@@ -106,6 +106,16 @@ def test_the_words_stand_for_the_persons_no_name_found():
     assert [r["id"] for r in found_of(raw, texts, [cup, girl], ON)] == ["sake cup", "girl"]
     # the same with the girl found by the earlier word, not by a name
     assert [r["id"] for r in found_of(raw, texts, [cup], ON)] == ["sake cup", "girl"]
+    # a figurine the caption named is not found a second time by the word: its box is already an
+    # entity's, person or not (MGBC 0064)
+    figurine = ["snowman figurine", "single", "snowman figurine"]
+    figurine_texts = ["snowman figurine", "character"]
+    figurine_raw = raw_of({"snowman figurine": [px(0.8, 0.5, 0.87, 0.62)],
+                           "character": [px(0.8, 0.5, 0.86, 0.62), px(0.92, 0.45, 1.0, 0.65)]},
+                          figurine_texts)
+    found = found_of(figurine_raw, figurine_texts, [figurine], ON)
+    assert [(r["id"], r["text"]) for r in found] == [
+        ("snowman figurine", "snowman figurine"), ("character", "character")]
     # off: the words are names like the others, each asked for as one object, nothing left out
     words_as_names = [cup, girl, ["character", "single", "character"]]
     plain = found_of(raw, texts, words_as_names, OFF)
@@ -182,3 +192,51 @@ def test_a_person_no_name_found_is_in_the_graph_all_the_same(tmp_path):
     vertices = {v["vertex_id"] for v in plain["vertices"]}
     assert by_name.detected[0] == ["lamy", "sake cup"]
     assert "sake cup" in vertices and not {"girl", "character"} & vertices
+
+
+def test_a_figurine_the_word_found_is_asked_and_left_out(tmp_path):
+    """MGBC 0065: a region a fallback word found is asked on its crop, with its own description,
+    whether a person is there. One that is not, by the reply and by the description alike, is
+    out of the graph with its parts; the control off, a reply that says nothing, or a
+    description naming a person keeps it."""
+    plush, woman = "A plush toy resembling a sheep.", "A woman lying on her back."
+    asked = []
+
+    class Figurine(Models):
+        REPLIES = {**Models.REPLIES, "person_check.json": '{"person": false}'}
+        BOXES = {"sake cup": [250, 250, 350, 350], "character": [20, 20, 120, 120]}
+
+        def __init__(self, caption):
+            super().__init__()
+            self.caption = caption
+
+        def chat(self, request):
+            if request["schema"] == "person_check.json":
+                asked.append(json.loads(request["key"])["vertex"])
+            if request["schema"] == "entity.json":
+                return json.dumps(
+                    {"present": True, "detailed_caption": self.caption, "features": []}
+                )
+            return super().chat(request)
+
+    def vertices(models, **controls):
+        out = run(job(tmp_path, person_fallback=True, **controls), models)
+        return {v["vertex_id"] for v in json.loads(out["graph"])["vertices"]}
+
+    kept = vertices(Figurine(plush), person_check=True)
+    assert "character" not in kept and asked == ["character"]
+    assert "character" in vertices(Figurine(plush))  # the control off
+    # her description names a person: she stays whatever the reply says
+    assert "character" in vertices(Figurine(woman), person_check=True)
+
+    image = {**ROOT, "children": [*NAMED, ["character", "entity", "character"]]}
+    toy = {"ids": [["character", "entity", "character"]], "box": [0.1, 0.1, 0.3, 0.4, 0.9],
+           "word": True, "descs": [[plush, "detail", []]], "children": []}
+    ears = {"ids": [["character_ears", "entity", "ears"]], "box": [0.1, 0.1, 0.15, 0.15, 0.8],
+            "descs": [["Two floppy ears.", "detail", []]], "children": []}
+    no = [{"vertex": "character", "person": False}]
+    assert persons.prune_nonpersons([image, toy, ears], no) == [{**ROOT, "children": NAMED}]
+    silent = [{"vertex": "character", "person": None}]
+    assert persons.prune_nonpersons([image, toy, ears], silent) == [image, toy, ears]
+    assert persons.NAMED.search("A cartoon character with a round head.") is None
+    assert persons.NAMED.search("An anime-style girl with bangs.")

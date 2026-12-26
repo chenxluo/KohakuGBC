@@ -56,11 +56,18 @@ def _is_person(region: dict) -> bool:
 
 def _a_person_found(region: dict, kept: list, threshold: float) -> bool:
     """A person already kept (found by a name of theirs, or by an earlier word): that region and
-    this one cover each other, or it holds this one."""
+    this one cover each other, or it holds this one; or any entity already kept that has this
+    one's box (MGBC 0064: ``character`` found the snowman figurine a second time)."""
+    box = region["box"]
     return any(
-        _is_person(o)
-        and (bx.overlapped(region["box"], o["box"], threshold)
-             or bx.overlap_area(region["box"], o["box"]) >= threshold * bx.area(region["box"]))
+        bx.same_box(box, o["box"])
+        or (
+            _is_person(o)
+            and (
+                bx.overlapped(box, o["box"], threshold)
+                or bx.overlap_area(box, o["box"]) >= threshold * bx.area(box)
+            )
+        )
         for o in kept
     )
 
@@ -114,7 +121,11 @@ def detected(raw: dict, patch, request: dict, parent: dict, entities: list, dept
     leaf = controls["leaf_caption"] == "parent" and depth >= controls["max_depth"]
     if leaf and parent["box"] is not None:
         captions = parse.feature_captions(parent.get("raw"))
-    return [{**r, "depth": depth, "leaf": captions.get(r["text"])} for r in found]
+    out = []
+    for r in found:
+        found_by = {"word": True} if r["text"] in words else {}  # a region a fallback word found
+        out.append({**r, "depth": depth, "leaf": captions.get(r["text"]), **found_by})
+    return out
 
 
 @node(outputs=["records"])
@@ -235,6 +246,7 @@ def entity_record(region: dict, reply: str) -> dict:
         **record(ids, region["box"], out["descs"], out["entities"]),
         "raw": reply,
         **({"person": True} if region.get("person") else {}),
+        **({"word": True} if region.get("word") else {}),
     }
 
 

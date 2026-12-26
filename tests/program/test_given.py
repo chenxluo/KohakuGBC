@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from kohakugbc.nodes import boxes as bx
 from kohakugbc.nodes import root, tags
 from kohakugbc.program.reference import run
 
@@ -199,7 +200,9 @@ def test_an_extra_element_stands_only_where_nothing_detected_is_the_same_box(tmp
     assert "speech bubble_0" not in by and "speech bubble_1" in by and "speech bubble_2" in by
     named = [e["text"] for e in by[""]["out_edges"] if by[e["target"]]["label"] != "relation"]
     assert named == ["girl", "boy", "speech bubble", "speech bubble"]
-    assert root.same_box([0, 0, 1, 1], [0.1, 0.1, 1.0, 1.0]) and not root.same_box([0, 0, 1, 0.1], [0, 0, 1, 1])
+    assert bx.same_box([0, 0, 1, 1], [0.1, 0.1, 1.0, 1.0]) and not bx.same_box(
+        [0, 0, 1, 0.1], [0, 0, 1, 1]
+    )
 
 
 def test_a_dropped_extra_takes_no_text_vertex_of_the_same_name_with_it():

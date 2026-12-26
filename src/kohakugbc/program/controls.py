@@ -75,6 +75,10 @@ DEFAULTS = {
     # know is found by those instead, as many as the count tags say
     "person_fallback": False,
     "person_word": "character",
+    # a region the fallback words found is asked on its crop, with its own description, whether
+    # a person is there (MGBC 0065): one that is not, by the reply and by its description
+    # alike, is out of the graph with its parts
+    "person_check": False,
     # root element queries mark each element with a ``person`` boolean (MGBC 0035): non-generic
     # person names (``warrior``, ``mermaid``, proper names) are known to be people for fallback
     # deduplication, person attributes and character tag placement

@@ -14,11 +14,12 @@ prompt is not changed), with the explicit path's adult paragraph when the job ru
 """
 
 import json
+import re
 
 from kohakugbc.nodes import images
 from kohakugbc.nodes.registry import node
 from kohakugbc.nodes.specs import chat as specs
-from kohakugbc.nodes.specs import trace
+from kohakugbc.nodes.specs import parse, trace
 from kohakugbc.nodes.text import is_person
 
 MARGIN = 0.15  # of the person box's own side: the crop keeps a little around them (MGBC 0027's rule, smaller)
@@ -35,6 +36,23 @@ person does; nobody else is described. If the region holds no person, answer pre
 leave the three fields empty."""
 QUERY = """This region is one person. Answer with that person's pose, expression, and action."""
 FIELDS = ("pose", "expression", "action")
+
+CHECK_SYSTEM = """You read one region of a picture and the description another model wrote of it.
+Say whether the region shows a person: a human being (a face, a figure, a person seen from
+behind or in part), or a human-like character, such as an illustrated, anime, game or cartoon
+character with a human face or body. Not a person: an animal, a plush toy, a doll, a figurine, a
+statue, a mannequin, an object, a garment, a body part on its own (a hand, a foot, a limb), or a
+written character (a letter, a kanji, a glyph), whatever the description calls it."""
+CHECK_QUERY = """Description of the region: {description}
+
+Is the region a person as defined? Answer as JSON: {{"person": true}} or {{"person": false}}."""
+# the words by which a description itself says the region is a person: such a region stays
+# whatever the check says, as dropping one takes the reply and the description to agree
+NAMED = re.compile(
+    r"\b(person|people|man|woman|men|women|boy|girl|boys|girls|child|children|kid|kids"
+    r"|baby|babies|human|humans)\b",
+    re.I,
+)
 
 
 def crop_box(box: list, margin: float = MARGIN) -> list:
@@ -110,5 +128,85 @@ def count_persons(stats: dict, said: list, controls: dict) -> dict:
     return {**stats, "person_attrs": len(said)} if controls["person_attrs"] else stats
 
 
-__all__ = ["FIELDS", "QUERY", "SYSTEM", "count_persons", "crop_box", "people", "person_request",
-           "person_said", "persons"]
+def detail_of(rec: dict) -> str:
+    """The record's detail description, or nothing."""
+    return next((d[0] for d in rec.get("descs") or [] if d[1] == "detail"), "")
+
+
+@node(outputs=["requests"])
+def person_checks(image: dict, records: list, controls: dict) -> list:
+    """A crop request for every region a fallback word found and described (MGBC 0065): the
+    crop with the region's own description under the check's prompt; none while the control is
+    off."""
+    if not controls["person_check"]:
+        return []
+
+    out = []
+    for rec in records[1:]:
+        if rec.get("word") and rec.get("box") and rec.get("descs"):
+            patch = images.picture(image, crop_box(rec["box"]), controls)
+            out.append(
+                specs.request(
+                    trace.vlm_key(
+                        "person_check", "person", image["key"], vertex=rec["ids"][0][0],
+                        box=trace.box_key(rec["box"]),
+                    ),
+                    CHECK_SYSTEM,
+                    CHECK_QUERY.format(description=detail_of(rec)),
+                    [[None, patch]],
+                    "person_check.json",
+                    32,
+                )
+            )
+    return out
+
+
+@node(outputs=["said"])
+def person_checked(request: dict, reply: str) -> dict:
+    """What the check said of one region: its vertex and whether a person is there; a reply
+    that is not that JSON says nothing."""
+    said = parse.load_json(reply or "")
+    person = said.get("person") if isinstance(said, dict) else None
+    return {
+        "vertex": json.loads(request["key"])["vertex"],
+        "person": person if isinstance(person, bool) else None,
+    }
+
+
+@node(outputs=["records"])
+def prune_nonpersons(records: list, said: list) -> list:
+    """The records without the regions a fallback word found that are no person by the check
+    and by their own description alike; their parts go with them, and the word leaves the
+    image's children where no record of it is left (MGBC 0065)."""
+    described = {r["ids"][0][0]: r for r in records[1:]}
+    gone = {
+        s["vertex"]
+        for s in said
+        if s["person"] is False
+        and s["vertex"] in described
+        and not NAMED.search(detail_of(described[s["vertex"]]))
+    }
+    if not gone:
+        return records
+
+    def dropped(vid: str) -> bool:  # the region or one of its parts
+        return any(vid == g or vid.startswith(g + "_") for g in gone)
+
+    kept = [r for r in records[1:] if not dropped(r["ids"][0][0])]
+    still = {r["ids"][0][0] for r in kept}
+    words = {described[g]["ids"][0][2] for g in gone}
+
+    def stays(child) -> bool:  # the image keeps a word while a record of it is left
+        if child[0] not in words:
+            return True
+        return any(k == child[0] or k.startswith(child[0] + "_") for k in still)
+
+    return [
+        {**records[0], "children": [c for c in records[0].get("children") or [] if stays(c)]},
+        *kept,
+    ]
+
+
+__all__ = ["CHECK_QUERY", "CHECK_SYSTEM", "FIELDS", "NAMED", "QUERY", "SYSTEM", "count_persons",
+           "crop_box", "detail_of", "people", "person_checked", "person_checks", "person_request",
+           "person_said", "persons", "prune_nonpersons"]

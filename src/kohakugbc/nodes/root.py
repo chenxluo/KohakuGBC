@@ -8,6 +8,7 @@ root (``gbcpoc.seeded``).
 import re
 
 from kohakugbc.graph.records import DESC_LABELS, record
+from kohakugbc.nodes import boxes as bx
 from kohakugbc.nodes.registry import node
 from kohakugbc.nodes.specs import chat as specs
 from kohakugbc.nodes.specs import parse
@@ -346,18 +347,6 @@ def give_elements(root: dict, elements) -> tuple[dict, list]:
 
 
 
-def same_box(a: list, b: list) -> bool:
-    """Two boxes name one thing: half their union in common, or one all but inside the other and
-    no larger than 1.5 times it."""
-    inter = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    area_a, area_b = (a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])
-    union = area_a + area_b - inter
-    if not union:
-        return False
-    small, large = min(area_a, area_b), max(area_a, area_b)
-    return inter / union >= 0.5 or (inter / small >= 0.8 and large <= 1.5 * small)
-
-
 @node(outputs=["records"])
 def add_given(records: list, given: list) -> list:
     """The given elements' records after the root's."""
@@ -372,7 +361,9 @@ def prune_extras(records: list) -> list:
     found = [r["box"][:4] for r in records if r.get("box") and not r.get("given")]
 
     def same(r: dict) -> bool:  # an extra given one that names an entity's box
-        return bool(r.get("given") and r.get("extra") and any(same_box(r["box"][:4], b) for b in found))
+        return bool(
+            r.get("given") and r.get("extra") and any(bx.same_box(r["box"][:4], b) for b in found)
+        )
 
     kept = [r for r in records[1:] if not same(r)]
     gone = [r["ids"][0][0] for r in records[1:] if same(r)]

@@ -149,8 +149,20 @@
         (records, found, controls)adopt_persons(records)
     nothing:
 
+## The regions the fallback words found are asked on their crop, with their own description,
+## whether a person is there; one that is not, by the reply and by its description alike, is
+## out of the graph with its parts (MGBC 0065).
+@def (image, records, controls)check_persons(records):
+    (image, records, controls)person_checks(requests)
+    (requests)collect(req, `confirm`, said -> saids)
+    confirm:
+        (req, controls)ask(reply)
+        (req, reply)person_checked(said)
+    (records, saids)prune_nonpersons(records)
+
 ## Relation and composition questions over the entities found, and their answers.
 @def (image, records, controls)relate(records):
+    (image, records, controls)check_persons(records)
     (records)drop_relational(records)
     (records)prune_extras(records)
     @hint lane="cpu"
