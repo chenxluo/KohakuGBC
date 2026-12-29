@@ -68,6 +68,9 @@ def select(
     nms_iou_single: float = NMS_SINGLE,
     drop_containers: bool = True,
     keep_best_box: bool = False,
+    extra_topk: int | None = None,
+    extra_score_ratio: float | None = None,
+    single_area_rank: bool = False,
 ) -> list[list]:
     """The boxes one text keeps, relative to the crop, as ``[l, t, r, b, confidence]``: scores
     above ``score``, NMS at ``nms_iou`` (``nms_iou_single`` for a single object), a box that
@@ -178,12 +181,31 @@ def select(
                 and not any(s is not b and bx.inside(b, s) for s in surviving)
             ]
 
-    # A single object keeps the boxes close to the best score
+    # A single object keeps the boxes close to the best score; with single_area_rank (person
+    # texts only), rank multiple credible candidates with a mild foreground-area preference so
+    # tiny background bystanders do not beat the main subject.
     if single and kept:
         best = max(b[4] for b in kept)
-        kept = [b for b in kept if best - b[4] < HIGH_CONF_TOLERANCE]
-    if len(kept) > topk:
-        kept = sorted(kept, key=lambda b: b[4], reverse=True)[:topk]
+        if single_area_rank:
+            credible = [b for b in kept if b[4] >= max(0.45, best * 0.8)]
+            if len(credible) >= 2:
+                smaller = [b for b in credible if bx.area(b) < 0.85]
+                pool = smaller or credible
+                winner = max(
+                    pool,
+                    key=lambda b: b[4] * (min(max(bx.area(b), 1e-4), 0.60) ** 0.15),
+                )
+                kept = [winner]
+            else:
+                kept = [b for b in kept if best - b[4] < HIGH_CONF_TOLERANCE]
+        else:
+            kept = [b for b in kept if best - b[4] < HIGH_CONF_TOLERANCE]
+    kept = sorted(kept, key=lambda b: b[4], reverse=True)
+    if extra_topk is not None and extra_topk > topk and len(kept) > topk:
+        extra_cut = max(0.5, kept[0][4] * (extra_score_ratio if extra_score_ratio is not None else 0.7))
+        kept = kept[:topk] + [b for b in kept[topk:extra_topk] if b[4] >= extra_cut]
+    elif len(kept) > topk:
+        kept = kept[:topk]
     return kept
 
 
@@ -234,6 +256,9 @@ def children(
             controls["nms_iou_single"],
             controls["drop_containers"],
             controls["keep_best_box"],
+            extra_topk=controls.get("max_instances_person") if is_p else None,
+            extra_score_ratio=controls.get("person_extra_score_ratio") if is_p else None,
+            single_area_rank=bool(controls.get("single_area_rank")) if is_p else False,
         )
         if kept:
             found[text] = kept

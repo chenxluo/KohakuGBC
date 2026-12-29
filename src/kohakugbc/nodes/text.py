@@ -39,6 +39,12 @@ QUANTIFIERS = {
 }
 POSITIONS = {"right", "left", "top", "bottom", "front", "back", "side"}
 
+GENERIC_HEADS = frozenset({
+    "part", "piece", "area", "side", "section", "detail", "pattern", "material",
+    "fabric", "trim", "edge", "line", "surface", "color", "shape", "style",
+    "item", "thing", "object",
+})
+
 PEOPLE = frozenset({"girl", "girls", "boy", "boys", "woman", "women", "man", "men", "male", "males",
                     "female", "females", "person", "persons", "people", "character", "characters",
                     "figure", "figures"})  # the words a person is named by; pilot.attrs keeps the same list
@@ -76,6 +82,22 @@ def detectable(text: str, *, allow_top: bool = False) -> bool:
     if allow_top and text.strip().lower() == "top":
         return True
     return text not in POSITIONS and not text.isdigit() and "_" not in text
+
+
+def same_head(a: str, b: str) -> bool:
+    """Whether two object names share a specific trailing head phrase after singularization
+    (e.g. ``leggings`` and ``dark grey leggings``), excluding generic heads like ``part`` or
+    ``fabric``."""
+    sa, sb = singular(a), singular(b)
+    if sa == sb:
+        return True
+    ta, tb = sa.split(), sb.split()
+    short, long_ = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    return (
+        bool(short)
+        and long_[-len(short) :] == short
+        and " ".join(short) not in GENERIC_HEADS
+    )
 
 
 def same_object(a: str, b: str, va: np.ndarray, vb: np.ndarray, threshold: float) -> bool:

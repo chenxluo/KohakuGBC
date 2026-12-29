@@ -16,7 +16,7 @@ from kohakugbc.nodes.registry import node
 from kohakugbc.nodes.specs import chat as specs
 from kohakugbc.nodes.specs import detect as det
 from kohakugbc.nodes.specs import parse
-from kohakugbc.nodes.text import detectable, is_person, same_object, singular
+from kohakugbc.nodes.text import detectable, is_person, same_head, same_object, singular
 
 # ---- detection ---------------------------------------------------------------------------------
 
@@ -85,14 +85,32 @@ def _over_headcount(kept: list, headcount) -> bool:
     """The count tags said how many people there are, and as many are kept already."""
     return headcount is not None and sum(_is_person(o) for o in kept) >= headcount
 
-def _without_doubles(found: list, words: set, threshold: float, headcount, extra_boxes=()) -> list:
-    """``found`` without the fallback words' regions that stand for a person already kept, and
-    without the ones beyond the count tags' number; each word's own regions numbered anew
+def _iou(a, b) -> float:
+    inter = bx.overlap_area(a, b)
+    if inter <= 0.0:
+        return 0.0
+    union = bx.area(a) + bx.area(b) - inter
+    return inter / union if union > 0.0 else 0.0
+
+
+def _without_doubles(
+    found: list,
+    words: set,
+    threshold: float,
+    headcount,
+    extra_boxes=(),
+    min_area: float | None = None,
+) -> list:
+    """``found`` without the fallback words' regions that are below ``min_area``, stand for a
+    person already kept, or exceed the count tags' number; each word's own regions numbered anew
     (``girl``, or ``character_0``, ``character_1``)."""
     kept = []
     for r in found:
-        if r["text"] in words and (_a_person_found(r, kept, threshold, extra_boxes)
-                                   or _over_headcount(kept, headcount)):
+        if r["text"] in words and (
+            (min_area is not None and bx.area(r["box"]) < min_area)
+            or _a_person_found(r, kept, threshold, extra_boxes)
+            or _over_headcount(kept, headcount)
+        ):
             continue
         kept.append(r)
     out = []
@@ -141,7 +159,12 @@ def detected(raw: dict, patch, request: dict, parent: dict, entities: list, dept
             else ()
         )
         found = _without_doubles(
-            found, words, controls["overlap_threshold"], parent.get("headcount"), extra_boxes
+            found,
+            words,
+            controls["overlap_threshold"],
+            parent.get("headcount"),
+            extra_boxes,
+            min_area=controls.get("fallback_min_area"),
         )
     captions = {}
     leaf = controls["leaf_caption"] == "parent" and depth >= controls["max_depth"]
@@ -186,24 +209,59 @@ def init_seen(given: list, controls: dict) -> list:
     if not controls.get("same_box_merge"):
         return []
     return [
-        {"vertex": g["ids"][0][0], "box": g["box"], "texts": [g["ids"][0][2]], "vecs": [None]}
+        {
+            "vertex": g["ids"][0][0],
+            "box": g["box"],
+            "texts": [g["ids"][0][2]],
+            "vecs": [None],
+            "given": True,
+            "person": False,
+        }
         for g in given or ()
         if g.get("box") and not g.get("extra")
     ]
 
 
-def _candidates(seen: list, region: dict, threshold: float, same_box_merge: bool = False):
+def _direct_merge(region: dict, entry: dict, controls: dict) -> bool:
+    """Opt-in merge rules that require no embedding comparison:
+    1. ``same_box_merge`` + matching specific head phrase on overlapping/``same_box`` boxes;
+    2. ``same_box_merge`` + both sides are people with strict mutual overlap (>= ``overlap_threshold``);
+    3. ``geom_merge_iou`` for near-identical non-given boxes (guarded against whole-frame backdrop
+       vs person merges).
+    """
+    rbox, ebox = region["box"], entry["box"]
+    threshold = controls["overlap_threshold"]
+    same_box_merge = bool(controls.get("same_box_merge"))
+    if same_box_merge:
+        if any(same_head(region["text"], t) for t in entry["texts"]) and (
+            bx.overlapped(rbox, ebox, threshold) or bx.same_box(rbox, ebox)
+        ):
+            return True
+        if _is_person(region) and bool(entry.get("person")) and bx.overlapped(rbox, ebox, threshold):
+            return True
+    geom_iou = controls.get("geom_merge_iou")
+    if geom_iou is not None and not entry.get("given") and _iou(rbox, ebox) >= geom_iou:
+        if max(bx.area(rbox), bx.area(ebox)) >= 0.85 and _is_person(region) != bool(entry.get("person")):
+            return False
+        return True
+    return False
+
+
+def _candidates(seen: list, region: dict, threshold: float, same_box_merge: bool = False, controls: dict | None = None):
     """``(k, entry)`` of every vertex seen before whose box overlaps the region's both ways, or
-    (with ``same_box_merge``) shares ``same_box`` with an equal singular name (MGBC 0066)."""
+    (with ``same_box_merge``) shares ``same_box`` with an equal singular/head name, or triggers
+    ``_direct_merge``."""
     reg_s = singular(region["text"]) if same_box_merge else ""
     for k, entry in enumerate(seen):
         if bx.overlapped(region["box"], entry["box"], threshold):
             yield k, entry
         elif (
             same_box_merge
-            and any(singular(t) == reg_s for t in entry["texts"])
+            and any(singular(t) == reg_s or same_head(region["text"], t) for t in entry["texts"])
             and bx.same_box(region["box"], entry["box"])
         ):
+            yield k, entry
+        elif controls is not None and _direct_merge(region, entry, controls):
             yield k, entry
 
 
@@ -211,11 +269,14 @@ def _candidates(seen: list, region: dict, threshold: float, same_box_merge: bool
 def embed_needs(seen: list, region: dict, controls: dict) -> list[str]:
     """The names whose embeddings ``register`` reads for this region and does not hold yet: the
     region's own and the overlapping vertices' names it compares by embedding (a different
-    singular form), up to the first name equal in singular form. No overlap, no embedding."""
+    singular form), up to the first direct-merge hit or equal singular form. No overlap, no
+    embedding."""
     need = []
     for _, entry in _candidates(
-        seen, region, controls["overlap_threshold"], bool(controls.get("same_box_merge"))
+        seen, region, controls["overlap_threshold"], bool(controls.get("same_box_merge")), controls
     ):
+        if _direct_merge(region, entry, controls):
+            return need
         for text, vec in zip(entry["texts"], entry["vecs"]):
             if singular(text) == singular(region["text"]):
                 return need
@@ -230,28 +291,47 @@ def register(
     seen: list, region: dict, texts: list, vecs: list, controls: dict
 ) -> tuple[list, bool, str | None]:
     """A region joins the first vertex seen before whose box overlaps its own both ways and one of
-    whose names is the same object; the vertex's box widens to cover it. Otherwise the region is
-    a new vertex. ``texts`` / ``vecs``: the embeddings ``embed_needs`` asked for, kept on the
-    vertices they belong to (a name never compared keeps None)."""
+    whose names is the same object (or matches an enabled direct-merge rule); the vertex's box
+    widens to cover it. Otherwise the region is a new vertex. ``texts`` / ``vecs``: the embeddings
+    ``embed_needs`` asked for, kept on the vertices they belong to (a name never compared keeps
+    None)."""
     known = dict(zip(texts, vecs))
     seen = [
         {**e, "vecs": [v if v is not None else known.get(t) for t, v in zip(e["texts"], e["vecs"])]}
         for e in seen
     ]
     vec = known.get(region["text"])
+    reg_person = _is_person(region)
     for k, entry in _candidates(
-        seen, region, controls["overlap_threshold"], bool(controls.get("same_box_merge"))
+        seen, region, controls["overlap_threshold"], bool(controls.get("same_box_merge")), controls
     ):
-        for text, other in zip(entry["texts"], entry["vecs"]):
-            if same_object(region["text"], text, vec, other, controls["same_threshold"]):
-                joined = {
-                    **entry,
-                    "box": bx.union([entry["box"], region["box"]]),
-                    "texts": [*entry["texts"], region["text"]],
-                    "vecs": [*entry["vecs"], vec],
-                }
-                return [*seen[:k], joined, *seen[k + 1 :]], False, entry["vertex"]
-    entry = {"vertex": region["id"], "box": region["box"], "texts": [region["text"]], "vecs": [vec]}
+        matched = _direct_merge(region, entry, controls)
+        if not matched:
+            for text, other in zip(entry["texts"], entry["vecs"]):
+                if singular(region["text"]) == singular(text) or (
+                    vec is not None
+                    and other is not None
+                    and same_object(region["text"], text, vec, other, controls["same_threshold"])
+                ):
+                    matched = True
+                    break
+        if matched:
+            joined = {
+                **entry,
+                "box": bx.union([entry["box"], region["box"]]),
+                "texts": [*entry["texts"], region["text"]],
+                "vecs": [*entry["vecs"], vec],
+                "person": bool(entry.get("person")) or reg_person,
+            }
+            return [*seen[:k], joined, *seen[k + 1 :]], False, entry["vertex"]
+    entry = {
+        "vertex": region["id"],
+        "box": region["box"],
+        "texts": [region["text"]],
+        "vecs": [vec],
+        "person": reg_person,
+        "given": False,
+    }
     return [*seen, entry], True, None
 
 

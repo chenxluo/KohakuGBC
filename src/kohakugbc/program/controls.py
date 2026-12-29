@@ -22,6 +22,13 @@ DEFAULTS = {
     "max_features_per_entity": 4,
     "max_instances_per_text": 6,
     "max_instances_non_person": None,
+    # person texts may expand past max_instances_per_text up to max_instances_person when extra
+    # boxes meet max(0.5, best_score * person_extra_score_ratio)
+    "max_instances_person": None,
+    "person_extra_score_ratio": None,
+    # single person texts pick the prominent credible candidate (score * area^0.15) instead of
+    # cutting solely by HIGH_CONF_TOLERANCE
+    "single_area_rank": False,
     "max_depth": 3,
     # Detection selection, the PoC's (tuned for OWLv2, whose near-duplicate boxes need a tight
     # NMS): kept above box_score, NMS at nms_iou (nms_iou_single for a single object), a box
@@ -37,6 +44,9 @@ DEFAULTS = {
     # cross-depth same-noun merge on same_box, non-extra given seeded into seen, and state-adjective
     # leaf feature filtering (MGBC 0066)
     "same_box_merge": False,
+    # merge near-identical non-given boxes at IoU >= geom_merge_iou without embedding similarity
+    # (guarded against whole-frame backdrop vs person merges)
+    "geom_merge_iou": None,
     # allow the garment word "top" through detectable() instead of dropping it with positions
     "allow_garment_top": False,
     # Regions per VLM request; leaves captioned by the parent's reply
@@ -88,6 +98,10 @@ DEFAULTS = {
     # a person is there (MGBC 0065): one that is not, by the reply and by its description
     # alike, is out of the graph with its parts
     "person_check": False,
+    # drop fallback-word regions whose relative image area is below fallback_min_area
+    "fallback_min_area": None,
+    # use CHECK_SYSTEM_PHOTO in person_check to exclude flat prints, standees, frames, and stickers
+    "person_check_photo": False,
     # root element queries mark each element with a ``person`` boolean (MGBC 0035): non-generic
     # person names (``warrior``, ``mermaid``, proper names) are known to be people for fallback
     # deduplication, person attributes and character tag placement

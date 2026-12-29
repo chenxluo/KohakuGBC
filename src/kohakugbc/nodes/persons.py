@@ -43,6 +43,13 @@ behind or in part), or a human-like character, such as an illustrated, anime, ga
 character with a human face or body. Not a person: an animal, a plush toy, a doll, a figurine, a
 statue, a mannequin, an object, a garment, a body part on its own (a hand, a foot, a limb), or a
 written character (a letter, a kanji, a glyph), whatever the description calls it."""
+CHECK_SYSTEM_PHOTO = """You read one region of a real-world photograph and the description another model wrote of it.
+Say whether the region shows a real live human being (a face, a figure, a person seen from behind
+or in part). NOT a person: a printed poster, a cardboard standee or cutout, a framed photo,
+painting or deity picture, an anime sticker or decal, a character shown on a screen or arcade/claw
+machine, an animal, a plush toy, a doll, a figurine, a statue, a mannequin, an object, a garment,
+a body part on its own (a hand, a foot, a limb), or a written character (a letter, a kanji, a
+glyph), whatever the description calls it."""
 CHECK_QUERY = """Description of the region: {description}
 
 Is the region a person as defined? Answer as JSON: {{"person": true}} or {{"person": false}}."""
@@ -72,7 +79,8 @@ HUMAN_PART = re.compile(
 )
 NON_PERSON_SUBJECT = re.compile(
     r"\b(?:logo|plush|plushie|stuffed|doll|figurine|statue|mannequin|toy|balloon|pillow"
-    r"|cushion|sticker|icon|tattoo|decal|keychain|charm)\b",
+    r"|cushion|sticker|icon|tattoo|decal|keychain|charm|standee|cutout|poster|painting"
+    r"|portrait|print|photo|photograph|picture|frame|screen|banner|billboard|mural)\b",
     re.I,
 )
 
@@ -178,12 +186,14 @@ def detail_of(rec: dict) -> str:
 
 def _check_request(image: dict, rec: dict, controls: dict) -> dict:
     patch = images.picture(image, crop_box(rec["box"]), controls)
+    photo = bool(controls.get("person_check_photo"))
     return specs.request(
         trace.vlm_key(
             "person_check", "person", image["key"], vertex=rec["ids"][0][0],
             box=trace.box_key(rec["box"]),
+            **({"photo": True} if photo else {}),
         ),
-        CHECK_SYSTEM,
+        CHECK_SYSTEM_PHOTO if photo else CHECK_SYSTEM,
         CHECK_QUERY.format(description=detail_of(rec)),
         [[None, patch]],
         "person_check.json",
@@ -294,7 +304,7 @@ def prune_nonpersons(records: list, said: list) -> list:
     ]
 
 
-__all__ = ["CHECK_QUERY", "CHECK_SYSTEM", "FIELDS", "NAMED", "QUERY", "SYSTEM", "confirm_person",
+__all__ = ["CHECK_QUERY", "CHECK_SYSTEM", "CHECK_SYSTEM_PHOTO", "FIELDS", "NAMED", "QUERY", "SYSTEM", "confirm_person",
            "count_persons", "crop_box", "detail_of", "names_a_person", "people",
            "person_check_request", "person_checked", "person_checks", "person_request",
            "person_said", "persons", "prune_nonpersons", "prune_orphan_words"]
