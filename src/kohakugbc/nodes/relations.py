@@ -44,7 +44,8 @@ def coverage_root(records: list, reply: str, controls: dict) -> tuple[list, list
     root = records[0]
     seen = {singular(c[2].lower()) for c in root["children"]}
     out = parse.concise(sentence, "", set())
-    new = [e for e in out["entities"] if singular(e[2]) not in seen and detectable(e[2])]
+    allow_top = bool(controls.get("allow_garment_top"))
+    new = [e for e in out["entities"] if singular(e[2]) not in seen and detectable(e[2], allow_top=allow_top)]
     new = new[: controls["coverage_max_new"]]
     if not new:
         return records, [], False

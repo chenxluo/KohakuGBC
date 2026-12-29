@@ -6,6 +6,7 @@ the frontier as it was when the round began, in waves that take what the budget 
 """
 
 from kohakugbc.nodes.registry import node
+from kohakugbc.nodes.text import is_person
 
 
 def described(records: list) -> int:
@@ -22,6 +23,13 @@ def _order(region: dict, controls: dict) -> tuple:
             return (-area, region["order"])
         case "deep":
             return (-region["depth"], -area, region["order"])
+        case "person_first":
+            is_p = bool(
+                region.get("person")
+                or region.get("from_person")
+                or is_person(region.get("text") or "")
+            )
+            return (region["depth"], 0 if is_p else 1, -area, region["order"])
         case _:
             return (region["depth"], -area, region["order"])
 

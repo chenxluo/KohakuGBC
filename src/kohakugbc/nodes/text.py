@@ -70,8 +70,11 @@ def ref_count(texts: list[str], phrase: str) -> int:
     return sum(len(pattern.findall(t)) for t in texts)
 
 
-def detectable(text: str) -> bool:
-    """ml-gbc's ``suitable_for_detection`` without a classifier."""
+def detectable(text: str, *, allow_top: bool = False) -> bool:
+    """ml-gbc's ``suitable_for_detection`` without a classifier. With ``allow_top``, the garment
+    word ``top`` is allowed through instead of being dropped with positional words."""
+    if allow_top and text.strip().lower() == "top":
+        return True
     return text not in POSITIONS and not text.isdigit() and "_" not in text
 
 

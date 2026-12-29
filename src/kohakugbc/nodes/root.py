@@ -242,10 +242,11 @@ def seeded_root(image: dict, captions: dict, tags, reply: str, controls: dict) -
     pmark = bool(controls.get("person_mark"))
     skip_proper = _char_names(tags) if (pmark and controls["person_fallback"] and persons) else set()
     english = bool(controls.get("english_names"))
+    allow_top = bool(controls.get("allow_garment_top"))
     children, seen, person_elems = [], set(), []
     for name, name_en, mult, is_p in proposed:
         text = grounded(name, texts)
-        if text is None or not detectable(text):
+        if text is None or not detectable(text, allow_top=allow_top):
             continue
         if is_p and pmark and not is_person(text) and text in skip_proper:
             # proper character names miss or misbox in SAM 3 (dantsu flame -> flame, rio -> hair):
@@ -253,7 +254,7 @@ def seeded_root(image: dict, captions: dict, tags, reply: str, controls: dict) -
             continue
         # the detector is asked in English: a caption in another script names its objects in it
         asked = name_en if english and name_en else text
-        if not detectable(asked) or singular(asked) in seen:
+        if not detectable(asked, allow_top=allow_top) or singular(asked) in seen:
             continue
         seen.add(singular(asked))
         children.append([asked, mult, asked])

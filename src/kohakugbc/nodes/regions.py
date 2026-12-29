@@ -36,7 +36,8 @@ def detect_request(image: dict, parent: dict, entities: list, cap, controls: dic
     a word a person was already adopted under is one of the image's children now, and a later
     round at the image (coverage) does not ask for it again: asked again, its regions would be
     numbered anew and take the ids of the first round's (MGBC 0041)."""
-    texts = [e[2] for e in entities if detectable(e[2])]
+    allow_top = bool(controls.get("allow_garment_top"))
+    texts = [e[2] for e in entities if detectable(e[2], allow_top=allow_top)]
     if cap is not None:
         texts = texts[:cap]
     if controls["person_fallback"] and parent["box"] is None:
@@ -113,16 +114,26 @@ def detected(raw: dict, patch, request: dict, parent: dict, entities: list, dept
     words = {t for t in request["texts"] if t not in named} if parent["box"] is None else set()
     asked = [named.get(t) or [t, "multiple", t] for t in request["texts"]]
     size = [int(patch.shape[1]), int(patch.shape[0])]
-    found = det.children(raw, size, request, asked, parent["box"], controls)
-    if parent["box"] is None:
-        marked = set(parent.get("person_elements") or ())
-        if marked:
-            found = [
-                {**r, "person": True}
-                if (r["text"].lower() in marked or singular(r["text"]) in marked)
-                else r
-                for r in found
-            ]
+    marked = set(parent.get("person_elements") or ()) if parent["box"] is None else set()
+    person_texts = (
+        {m.lower() for m in marked} | {w.lower() for w in words}
+        if parent["box"] is None
+        else None
+    )
+    found = det.children(raw, size, request, asked, parent["box"], controls, person_texts=person_texts)
+    if parent["box"] is None and marked:
+        found = [
+            {**r, "person": True}
+            if (r["text"].lower() in marked or singular(r["text"]) in marked)
+            else r
+            for r in found
+        ]
+    parent_text = (parent.get("ids") or [[None, None, ""]])[0][2] or ""
+    parent_is_person = parent["box"] is not None and (
+        bool(parent.get("person"))
+        or bool(parent.get("from_person"))
+        or is_person(parent_text)
+    )
     if words:
         extra_boxes = (
             list(parent.get("given_boxes") or ()) + list(parent.get("existing_boxes") or ())
@@ -139,7 +150,8 @@ def detected(raw: dict, patch, request: dict, parent: dict, entities: list, dept
     out = []
     for r in found:
         found_by = {"word": True} if r["text"] in words else {}  # a region a fallback word found
-        out.append({**r, "depth": depth, "leaf": captions.get(r["text"]), **found_by})
+        from_p = {"from_person": True} if parent_is_person else {}
+        out.append({**r, "depth": depth, "leaf": captions.get(r["text"]), **found_by, **from_p})
     return out
 
 
@@ -287,6 +299,7 @@ def entity_record(region: dict, reply: str) -> dict:
         **record(ids, region["box"], out["descs"], out["entities"]),
         "raw": reply,
         **({"person": True} if region.get("person") else {}),
+        **({"from_person": True} if region.get("from_person") else {}),
         **({"word": True} if region.get("word") else {}),
     }
 
@@ -298,9 +311,10 @@ def parts(record, region: dict, controls: dict) -> tuple[list, int, int, bool]:
         return [], 0, 0, False
     depth = region["depth"] + 1
     filter_adj = bool(controls.get("same_box_merge"))
+    allow_top = bool(controls.get("allow_garment_top"))
     entities = [
         e for e in record["children"]
-        if detectable(e[2]) and not (filter_adj and e[2].strip().lower() in STATE_ADJECTIVES)
+        if detectable(e[2], allow_top=allow_top) and not (filter_adj and e[2].strip().lower() in STATE_ADJECTIVES)
     ]
     return (
         entities,

@@ -12,12 +12,21 @@ import numpy as np
 
 from kohakugbc.nodes import boxes as bx
 from kohakugbc.nodes.specs import trace
+from kohakugbc.nodes.text import is_person, singular
 
 SCORE_THRESHOLD = 0.1
 NMS_SINGLE, NMS_MULTIPLE = 0.05, 0.2
 HIGH_CONF_TOLERANCE = 0.05
 MIN_ABS_AREA = 5000
 MAX_REL_AREA_ENTITY = 0.8
+
+
+def _iou(a, b) -> float:
+    inter = bx.overlap_area(a, b)
+    if inter <= 0.0:
+        return 0.0
+    union = bx.area(a) + bx.area(b) - inter
+    return inter / union if union > 0.0 else 0.0
 
 
 def request(image_key: str, box, texts: list[str]) -> dict:
@@ -78,6 +87,42 @@ def select(
         rel = area / np.float32(width * height)
         keep = rel < np.float32(max_rel_area)
         boxes, scores = boxes[keep], scores[keep]
+
+    if drop_containers and keep_best_box and not single and len(boxes) >= 3:
+        raw_order = np.argsort(-scores, kind="stable")
+        rel = [
+            [
+                float(boxes[i, 0]) / width,
+                float(boxes[i, 1]) / height,
+                float(boxes[i, 2]) / width,
+                float(boxes[i, 3]) / height,
+                float(scores[i]),
+            ]
+            for i in raw_order
+        ]
+        pre_containers = set()
+        for k, b in enumerate(rel):
+            ba = bx.area(b)
+            credible_cut = max(0.25, b[4] * 0.4)
+            insiders = [
+                o
+                for m, o in enumerate(rel)
+                if m != k
+                and o[4] >= credible_cut
+                and ba > 1.15 * bx.area(o)
+                and bx.overlap_area(o, b) >= 0.85 * bx.area(o)
+            ]
+            if len(insiders) < 2:
+                continue
+            distinct: list[list] = []
+            for o in insiders:
+                if all(_iou(o, d) <= nms_iou for d in distinct):
+                    distinct.append(o)
+            if len(distinct) >= 2:
+                pre_containers.add(k)
+        if pre_containers:
+            keep_idx = [int(raw_order[k]) for k in range(len(rel)) if k not in pre_containers]
+            boxes, scores = boxes[keep_idx], scores[keep_idx]
 
     order = nms(boxes, scores, nms_iou_single if single else nms_iou)
     kept = [
@@ -142,7 +187,16 @@ def select(
     return kept
 
 
-def children(raw: dict, size: list, request: dict, entities: list, parent_box, controls: dict):
+def children(
+    raw: dict,
+    size: list,
+    request: dict,
+    entities: list,
+    parent_box,
+    controls: dict,
+    *,
+    person_texts: set[str] | None = None,
+):
     """The regions detection found: per entity ``[id, label, text]`` in order, its kept boxes
     as regions (``id`` numbered ``_0``, ``_1``, ... when there are several) in image
     coordinates."""
@@ -154,9 +208,19 @@ def children(raw: dict, size: list, request: dict, entities: list, parent_box, c
         per_text[label][0].append(box)
         per_text[label][1].append(score)
 
+    non_person_cap = controls.get("max_instances_non_person")
     found = {}
     for label, (raw_boxes, raw_scores) in per_text.items():
         entity_id, entity_label, text = entities[label]
+        is_p = is_person(text) or (
+            person_texts is not None
+            and (text.lower() in person_texts or singular(text) in person_texts)
+        )
+        topk = (
+            min(controls["max_instances_per_text"], non_person_cap)
+            if non_person_cap is not None and not is_p
+            else controls["max_instances_per_text"]
+        )
         kept = select(
             raw_boxes,
             raw_scores,
@@ -164,7 +228,7 @@ def children(raw: dict, size: list, request: dict, entities: list, parent_box, c
             height,
             entity_label == "single",
             max_rel_area,
-            controls["max_instances_per_text"],
+            topk,
             controls["box_score"],
             controls["nms_iou"],
             controls["nms_iou_single"],

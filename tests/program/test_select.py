@@ -2,7 +2,10 @@
 
 import pytest
 
+from kohakugbc.nodes import rounds
 from kohakugbc.nodes.specs import detect as det
+from kohakugbc.nodes.text import detectable
+from kohakugbc.program.controls import complete
 
 # a night selfie, 1260 by 2736: the woman filling the picture is the detector's best box, a
 # person at the edge of the picture a smaller one inside it
@@ -63,3 +66,126 @@ def test_multiple_keep_best_box_keeps_outer_over_weak_fragments_and_drops_true_g
         [group, m1, m2, sliver], [0.90, 0.70, 0.60, 0.15], *s, False, None, 6, keep_best_box=True
     )
     assert kept == [relative(m1, 0.70, s), relative(m2, 0.60, s)]
+
+
+def test_pre_nms_drops_two_and_three_person_group_containers():
+    """High-IoU group containers (0.45-0.60 with each member) must be dropped before NMS so
+    overlapping individuals are preserved at nms_iou=0.45."""
+    s = (1000, 1000)
+    group2 = [100, 100, 900, 900]
+    p1 = [100, 100, 520, 900]  # IoU ~0.525 with group2
+    p2 = [480, 100, 900, 900]  # IoU ~0.525 with group2; small overlap with p1
+    kept_pre = det.select(
+        [group2, p1, p2], [0.92, 0.85, 0.80], *s, False, None, 6, nms_iou=0.45, keep_best_box=True
+    )
+    assert kept_pre == [relative(p1, 0.85, s), relative(p2, 0.80, s)]
+
+    # 3-person group container
+    group3 = [50, 100, 950, 900]
+    a, b, c = [50, 100, 380, 900], [335, 100, 665, 900], [620, 100, 950, 900]
+    kept3 = det.select(
+        [group3, a, b, c],
+        [0.95, 0.82, 0.79, 0.75],
+        *s,
+        False,
+        None,
+        6,
+        nms_iou=0.45,
+        keep_best_box=True,
+    )
+    assert kept3 == [relative(a, 0.82, s), relative(b, 0.79, s), relative(c, 0.75, s)]
+
+    # Weak fragments inside a single high-confidence box are NOT dropped by pre-NMS
+    frag1 = [150, 150, 350, 350]
+    frag2 = [500, 500, 700, 700]
+    assert det.select(
+        [group2, frag1, frag2],
+        [0.90, 0.15, 0.20],
+        *s,
+        False,
+        None,
+        6,
+        nms_iou=0.45,
+        keep_best_box=True,
+    ) == [relative(group2, 0.90, s)]
+
+
+def test_side_by_side_pair_survives_nms_045():
+    s = (1000, 1000)
+    # Two boxes with IoU = (180*800) / (500*800 + 500*800 - 180*800) = 144/656 ≈ 0.220
+    left = [100, 100, 600, 900]
+    right = [420, 100, 920, 900]
+    assert len(det.select([left, right], [0.726, 0.700], *s, False, None, 6, nms_iou=0.2)) == 1
+    assert det.select([left, right], [0.726, 0.700], *s, False, None, 6, nms_iou=0.45) == [
+        relative(left, 0.726, s),
+        relative(right, 0.700, s),
+    ]
+
+
+def test_children_caps_non_person_instances_only():
+    boxes = [[i * 150, 100, i * 150 + 120, 400] for i in range(5)]
+    scores = [0.9 - i * 0.05 for i in range(5)]
+    raw = {
+        "boxes": boxes + boxes + boxes,
+        "scores": scores + scores + scores,
+        "labels": [0] * 5 + [1] * 5 + [2] * 5,
+    }
+    entities = [
+        ["chair", "multiple", "chair"],
+        ["woman", "multiple", "woman"],
+        ["cosplayer", "multiple", "cosplayer"],
+    ]
+    controls = complete({"max_instances_per_text": 6, "max_instances_non_person": 3})
+    out = det.children(
+        raw,
+        [1000, 1000],
+        {},
+        entities,
+        None,
+        controls,
+        person_texts={"cosplayer"},
+    )
+    by_text: dict[str, int] = {}
+    for r in out:
+        by_text[r["text"]] = by_text.get(r["text"], 0) + 1
+    assert by_text == {"chair": 3, "woman": 5, "cosplayer": 5}
+
+
+def test_detectable_allow_top():
+    assert not detectable("top")
+    assert detectable("top", allow_top=True)
+    assert detectable("Top", allow_top=True)
+    for pos in ("left", "right", "bottom", "front", "back", "side"):
+        assert not detectable(pos, allow_top=True)
+
+
+def test_rounds_order_person_first():
+    controls = complete({"priority": "person_first"})
+    regions = [
+        {"box": [0.0, 0.0, 0.8, 0.8], "depth": 1, "order": 0, "text": "mirror"},
+        {"box": [0.1, 0.1, 0.3, 0.4], "depth": 1, "order": 1, "text": "woman"},
+        {"box": [0.2, 0.2, 0.3, 0.3], "depth": 1, "order": 2, "text": "cosplayer", "person": True},
+        {"box": [0.2, 0.2, 0.25, 0.25], "depth": 1, "order": 3, "text": "skirt", "from_person": True},
+        {"box": [0.0, 0.0, 0.9, 0.9], "depth": 2, "order": 4, "text": "woman"},
+    ]
+    ordered = sorted(regions, key=lambda r: rounds._order(r, controls))
+    assert [r["text"] for r in ordered] == ["woman", "cosplayer", "skirt", "mirror", "woman"]
+
+
+def test_detected_propagates_from_person_flag():
+    import numpy as np
+    from kohakugbc.nodes.regions import detected
+
+    patch = np.zeros((1000, 1000, 3), dtype=np.uint8)
+    raw = {"boxes": [[100, 100, 400, 400]], "scores": [0.9], "labels": [0]}
+    req = {"texts": ["shirt"]}
+    ents = [["shirt", "single", "shirt"]]
+    controls = complete({})
+
+    person_parent = {"ids": [["p0", "entity", "woman"]], "box": [0.0, 0.0, 1.0, 1.0]}
+    out_p = detected(raw, patch, req, person_parent, ents, 2, controls)
+    assert out_p[0].get("from_person") is True
+
+    obj_parent = {"ids": [["t0", "entity", "table"]], "box": [0.0, 0.0, 1.0, 1.0]}
+    out_o = detected(raw, patch, req, obj_parent, ents, 2, controls)
+    assert "from_person" not in out_o[0]

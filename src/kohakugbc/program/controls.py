@@ -21,6 +21,7 @@ DEFAULTS = {
     "max_top_level": 6,
     "max_features_per_entity": 4,
     "max_instances_per_text": 6,
+    "max_instances_non_person": None,
     "max_depth": 3,
     # Detection selection, the PoC's (tuned for OWLv2, whose near-duplicate boxes need a tight
     # NMS): kept above box_score, NMS at nms_iou (nms_iou_single for a single object), a box
@@ -36,6 +37,8 @@ DEFAULTS = {
     # cross-depth same-noun merge on same_box, non-extra given seeded into seen, and state-adjective
     # leaf feature filtering (MGBC 0066)
     "same_box_merge": False,
+    # allow the garment word "top" through detectable() instead of dropping it with positions
+    "allow_garment_top": False,
     # Regions per VLM request; leaves captioned by the parent's reply
     "entity_batch": 1,
     "leaf_caption": "query",
@@ -110,7 +113,7 @@ DEFAULTS = {
 
 CHOICES = {
     "root": ("query", "text", "image_text", "tags"),
-    "priority": ("area_depth", "area", "deep"),
+    "priority": ("area_depth", "area", "deep", "person_first"),
     "leaf_caption": ("query", "parent"),
     "relational": ("both", "relation", "composition", "none"),
     "relate": ("end", "every_round"),
